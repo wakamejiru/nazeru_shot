@@ -16,17 +16,16 @@ const wait = (seconds) => new Promise(resolve => setTimeout(resolve, seconds * 1
  * bounce_count回だけ壁で反射する
  */
 function spawnBounceBullet(EnemyBulletArray, container, sx, sy, vx, vy, minX, maxX, minY, maxY, opts) {
-    // bounce_count / area_boundsをBulletのupdateで処理できないため、
-    // ここでは単純に反射を内蔵したカスタムBulletライクオブジェクトを使う代わりに、
-    // Bulletクラスのax/ayを使った擬似的なバウンド(速度の符号反転はBullet外で処理)を行う
-    // 実装上の制約から、バウンドは「初速の方向を斜め45度系」で行う
     EnemyBulletArray.push(new Bullet(container, sx, sy, {
         ...opts,
         vx: vx,
         vy: vy,
-        // カスタムフラグ（Bulletクラスがbounce_boundsを読む場合）
-        bounce_bounds: { minX, maxX, minY, maxY },
-        bounce_count: opts.bounce_count || 3
+        bounce: true,
+        minXArea: minX,
+        maxXArea: maxX,
+        minYArea: minY,
+        maxYArea: maxY,
+        bounceCount: opts.bounce_count || opts.bounceCount || 3
     }));
 }
 
@@ -88,7 +87,7 @@ export class EnemyType7 extends EnemyBase {
     /** 斜め方向のバウンド弾（擬似的にランダム角度で発射） */
     async pattern1_Loop(EnemyBulletArray, TargetPlayer, initialDelay) {
         await wait(initialDelay);
-        while (this.NowHPGuageHP > 0) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0) {
             const dm = 1.0 + DifficultyLevel * 0.5;
             if (!this.SkillActivate) {
                 const angles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
@@ -109,8 +108,9 @@ export class EnemyType7 extends EnemyBase {
                             this.x, this.y, spd * Math.cos(a), spd * Math.sin(a),
                             this.StartAreaX, this.StartAreaX + this.NowPlayAreaWidth,
                             this.StartAreaY, this.StartAreaY + this.NowPlayAreaHeight,
-                            { width: 12, height: 12, damage: 25, life: 18,
+                            { width: 14, height: 14, damage: 25, life: 18,
                               BulletImageKey: "BulletTypeA", shape: "circle",
+                              bulletStyle: "diamond_cyan",
                               target: TargetPlayer, trackingStrength: 0, bounce_count: 3 }
                         );
                     }
@@ -123,7 +123,7 @@ export class EnemyType7 extends EnemyBase {
     /** プレイヤー方向扇形弾 */
     async pattern2_Loop(EnemyBulletArray, TargetPlayer, initialDelay) {
         await wait(initialDelay);
-        while (this.NowHPGuageHP > 0) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0) {
             const dm = 1.0 + DifficultyLevel * 0.4;
             if (!this.SkillActivate) {
                 const dx = TargetPlayer.x - this.x;
@@ -135,8 +135,9 @@ export class EnemyType7 extends EnemyBase {
                     const a = ca - spread + (2 * spread * i / (n - 1));
                     EnemyBulletArray.push(new Bullet(this.EnemyContainer, this.x, this.y, {
                         vx: 180 * dm * Math.cos(a), vy: 180 * dm * Math.sin(a),
-                        width: 10, height: 10, damage: 20, life: 15,
+                        width: 12, height: 12, damage: 20, life: 15,
                         BulletImageKey: "BulletTypeA", shape: "circle",
+                        bulletStyle: "needle_red",
                         target: TargetPlayer, trackingStrength: 0
                     }));
                 }
@@ -166,7 +167,7 @@ export class EnemyType7 extends EnemyBase {
     /** スペル1: 全方位乱反射 */
     async AttackSkill1(EnemyBulletArray, TargetPlayer) {
         const dm = 1.0 + DifficultyLevel * 0.5;
-        while (this.NowHPGuageHP > 0 && this.SkillActivate) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0 && this.SkillActivate) {
             const n = 12 + Math.floor(4 * DifficultyLevel);
             for (let i = 0; i < n; i++) {
                 const a = Math.PI * 2 * i / n + (Math.random() * 0.2);
@@ -175,8 +176,9 @@ export class EnemyType7 extends EnemyBase {
                     this.x, this.y, spd * Math.cos(a), spd * Math.sin(a),
                     this.StartAreaX, this.StartAreaX + this.NowPlayAreaWidth,
                     this.StartAreaY, this.StartAreaY + this.NowPlayAreaHeight,
-                    { width: 10, height: 10, damage: 28, life: 20,
+                    { width: 14, height: 14, damage: 28, life: 20,
                       BulletImageKey: "BulletTypeA", shape: "circle",
+                      bulletStyle: "star_gold",
                       target: TargetPlayer, trackingStrength: 0, bounce_count: 4 }
                 );
             }
@@ -188,7 +190,7 @@ export class EnemyType7 extends EnemyBase {
     /** スペル2: 格子状に弾を一斉発射 */
     async AttackSkill2(EnemyBulletArray, TargetPlayer) {
         const dm = 1.0 + DifficultyLevel * 0.5;
-        while (this.NowHPGuageHP > 0 && this.SkillActivate) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0 && this.SkillActivate) {
             const rowCount = 4 + Math.floor(DifficultyLevel);
             const colCount = 3 + Math.floor(DifficultyLevel);
 
@@ -196,38 +198,40 @@ export class EnemyType7 extends EnemyBase {
             const warnings = [];
             // 縦に落ちてくる弾の警告（上から下へ）
             for (let i = 0; i < rowCount; i++) {
-                const startX = this.StartAreaX + (this.NowPlayAreaWidth * i / rowCount);
+                const startX = this.StartAreaX + (this.NowPlayAreaWidth * (i + 0.5) / rowCount);
                 const startY = this.StartAreaY + 10;
                 warnings.push(showLineWarning(this.EnemyContainer, startX, startY, startX, startY + this.NowPlayAreaHeight, 14, this.NowPlayAreaHeight, 0.45));
             }
             // 横に進む弾の警告（左から右へ）
             for (let j = 0; j < colCount; j++) {
                 const startX2 = this.StartAreaX + 10;
-                const startY2 = this.StartAreaY + (this.NowPlayAreaHeight * j / colCount * 0.5);
+                const startY2 = this.StartAreaY + (this.NowPlayAreaHeight * (j + 0.5) / colCount);
                 warnings.push(showLineWarning(this.EnemyContainer, startX2, startY2, startX2 + this.NowPlayAreaWidth, startY2, 14, this.NowPlayAreaWidth, 0.45));
             }
             await Promise.all(warnings);
 
-            if (this.NowHPGuageHP > 0 && this.SkillActivate) {
-                // 横方向 n本
+            if (!this.IsDestroyed && this.NowHPGuageHP > 0 && this.SkillActivate) {
+                // 縦方向
                 for (let i = 0; i < rowCount; i++) {
-                    const startX = this.StartAreaX + (this.NowPlayAreaWidth * i / rowCount);
+                    const startX = this.StartAreaX + (this.NowPlayAreaWidth * (i + 0.5) / rowCount);
                     const startY = this.StartAreaY + 10;
                     EnemyBulletArray.push(new Bullet(this.EnemyContainer, startX, startY, {
-                        vx: 0, vy: 200 * dm,
-                        width: 10, height: 24, damage: 30, life: 15,
+                        vx: 0, vy: 240 * dm,
+                        width: 12, height: 24, damage: 30, life: 15,
                         BulletImageKey: "BulletTypeA", shape: "rectangle",
+                        bulletStyle: "laser_cyan",
                         target: TargetPlayer, trackingStrength: 0
                     }));
                 }
-                // 縦方向 n本
+                // 横方向
                 for (let j = 0; j < colCount; j++) {
                     const startX2 = this.StartAreaX + 10;
-                    const startY2 = this.StartAreaY + (this.NowPlayAreaHeight * j / colCount * 0.5);
+                    const startY2 = this.StartAreaY + (this.NowPlayAreaHeight * (j + 0.5) / colCount);
                     EnemyBulletArray.push(new Bullet(this.EnemyContainer, startX2, startY2, {
-                        vx: 200 * dm, vy: 0,
-                        width: 24, height: 10, damage: 30, life: 15,
+                        vx: 240 * dm, vy: 0,
+                        width: 12, height: 24, damage: 30, life: 15,
                         BulletImageKey: "BulletTypeA", shape: "rectangle",
+                        bulletStyle: "laser_magenta",
                         target: TargetPlayer, trackingStrength: 0
                     }));
                 }
@@ -240,7 +244,7 @@ export class EnemyType7 extends EnemyBase {
     /** スペル3: ランダム角度の反射弾を大量に */
     async AttackSkill3(EnemyBulletArray, TargetPlayer) {
         const dm = 1.0 + DifficultyLevel * 0.5;
-        while (this.NowHPGuageHP > 0 && this.SkillActivate) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0 && this.SkillActivate) {
             const n = 20 + Math.floor(8 * DifficultyLevel);
             for (let i = 0; i < n; i++) {
                 const a = Math.random() * Math.PI * 2;
@@ -249,8 +253,9 @@ export class EnemyType7 extends EnemyBase {
                     this.x, this.y, spd * Math.cos(a), spd * Math.sin(a),
                     this.StartAreaX, this.StartAreaX + this.NowPlayAreaWidth,
                     this.StartAreaY, this.StartAreaY + this.NowPlayAreaHeight,
-                    { width: 10, height: 10, damage: 25, life: 20,
+                    { width: 12, height: 12, damage: 25, life: 20,
                       BulletImageKey: "BulletTypeA", shape: "circle",
+                      bulletStyle: "diamond_purple",
                       target: TargetPlayer, trackingStrength: 0, bounce_count: 5 }
                 );
             }

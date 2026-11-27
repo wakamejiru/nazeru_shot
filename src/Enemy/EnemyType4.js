@@ -129,7 +129,7 @@ export class EnemyType4 extends EnemyBase {
     async pattern1_Loop(EnemyBulletArray, TargetPlayer, initialDelay) {
         await wait(initialDelay);
         let phase = 0;
-        while (this.NowHPGuageHP > 0) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0) {
             const dm = 1.0 + DifficultyLevel * 0.5;
             if (!this.SkillActivate) {
                 const r = this.NowPlayAreaWidth * 0.06;
@@ -141,7 +141,7 @@ export class EnemyType4 extends EnemyBase {
                     const n = 3 + Math.floor(DifficultyLevel);
                     
                     const angleDeg = Math.atan2(dy, dx) * 180 / Math.PI;
-                    const opt = { vx: spd, vy: spd, width: 10, height: 10, damage: 20, life: 15, BulletImageKey: "BulletTypeA", shape: "circle" };
+                    const opt = { vx: spd, vy: spd, width: 12, height: 12, damage: 20, life: 15, BulletImageKey: "BulletTypeA", shape: "circle", bulletStyle: "diamond_cyan" };
                     FanShotFunc(EnemyBulletArray, v.x, v.y, n, 10, angleDeg, opt, this.EnemyContainer);
                 }
                 phase += 0.2;
@@ -156,7 +156,7 @@ export class EnemyType4 extends EnemyBase {
     async pattern2_Loop(EnemyBulletArray, TargetPlayer, initialDelay) {
         await wait(initialDelay);
         let phase = 0;
-        while (this.NowHPGuageHP > 0) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0) {
             const dm = 1.0 + DifficultyLevel * 0.4;
             if (!this.SkillActivate) {
                 const r = this.NowPlayAreaWidth * 0.05;
@@ -167,7 +167,7 @@ export class EnemyType4 extends EnemyBase {
                 if (this.NowHPGuageHP > 0 && !this.SkillActivate) {
                     for (const v of verts) {
                         const n = 6 + Math.floor(DifficultyLevel * 2);
-                        const opt = { vx: 150 * dm, vy: 150 * dm, width: 8, height: 8, damage: 15, life: 15, BulletImageKey: "BulletTypeA", shape: "circle" };
+                        const opt = { vx: 150 * dm, vy: 150 * dm, width: 12, height: 12, damage: 15, life: 15, BulletImageKey: "BulletTypeA", shape: "circle", bulletStyle: "star_gold" };
                         RoundShotFunc(EnemyBulletArray, v.x, v.y, n, 0, opt, 360, this.EnemyContainer);
                     }
                 }
@@ -182,7 +182,7 @@ export class EnemyType4 extends EnemyBase {
      */
     async pattern3_Loop(EnemyBulletArray, TargetPlayer, initialDelay) {
         await wait(initialDelay);
-        while (this.NowHPGuageHP > 0) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0) {
             const dm = 1.0 + DifficultyLevel * 0.5;
             if (!this.SkillActivate) {
                 const dx = TargetPlayer.x - this.x;
@@ -194,7 +194,8 @@ export class EnemyType4 extends EnemyBase {
                 const opt = {
                     vx: 180 * dm, vy: 180 * dm,
                     width: 12, height: 12, damage: 20, life: 15,
-                    BulletImageKey: "BulletTypeA", shape: "circle"
+                    BulletImageKey: "BulletTypeA", shape: "circle",
+                    bulletStyle: "needle_magenta"
                 };
                 
                 // 反対側に撃ち出す
@@ -209,7 +210,7 @@ export class EnemyType4 extends EnemyBase {
      */
     async pattern4_Loop(EnemyBulletArray, TargetPlayer, initialDelay) {
         await wait(initialDelay);
-        while (this.NowHPGuageHP > 0) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0) {
             const dm = 1.0 + DifficultyLevel * 0.4;
             if (!this.SkillActivate) {
                 const bulletCount = 8 + Math.floor(DifficultyLevel * 2);
@@ -229,7 +230,8 @@ export class EnemyType4 extends EnemyBase {
                         sine_angular_frequency: Math.PI * 2.2, // 伸縮周期
                         sine_axis: "y", // Y軸方向への揺らぎ
                         width: 10, height: 35, damage: 20, life: 15,
-                        BulletImageKey: "BulletTypeA", shape: "circle"
+                        BulletImageKey: "BulletTypeA", shape: "circle",
+                        bulletStyle: "laser_magenta"
                     }));
                 }
             }
@@ -243,7 +245,7 @@ export class EnemyType4 extends EnemyBase {
     async pattern5_Loop(EnemyBulletArray, TargetPlayer, initialDelay) {
         await wait(initialDelay);
         let time = 0;
-        while (this.NowHPGuageHP > 0) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0) {
             const dm = 1.0 + DifficultyLevel * 0.5;
             if (!this.SkillActivate) {
                 // 発射元が上端で左右にSin波を描いて往復
@@ -257,8 +259,9 @@ export class EnemyType4 extends EnemyBase {
 
                 EnemyBulletArray.push(new Bullet(this.EnemyContainer, emitterX, emitterY, {
                     vx: speed * Math.cos(angle), vy: speed * Math.sin(angle),
-                    width: 10, height: 10, damage: 15, life: 10,
-                    BulletImageKey: "BulletTypeA", shape: "circle"
+                    width: 12, height: 12, damage: 15, life: 10,
+                    BulletImageKey: "BulletTypeA", shape: "circle",
+                    bulletStyle: "needle_cyan"
                 }));
             }
             time += 0.15;
@@ -290,7 +293,7 @@ export class EnemyType4 extends EnemyBase {
     async AttackSkill1(EnemyBulletArray, TargetPlayer) {
         const dm = 1.0 + DifficultyLevel * 0.5;
         let phase = 0;
-        while (this.NowHPGuageHP > 0 && this.SkillActivate) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0 && this.SkillActivate) {
             const r = this.NowPlayAreaWidth * 0.08;
             const verts = polygonVertices(this.x, this.y, r, 3, phase);
             const warnings = verts.map(v => showSpotWarning(this.EnemyContainer, v.x, v.y, 25, 0.45));
@@ -306,7 +309,7 @@ export class EnemyType4 extends EnemyBase {
                     
                     const speed = (200 + vIdx * 40) * dm;
                     const n = 6 + Math.floor(DifficultyLevel * 2);
-                    const opt = { vx: speed, vy: speed, width: 10, height: 10, damage: 30, life: 18, BulletImageKey: "BulletTypeA", shape: "circle" };
+                    const opt = { vx: speed, vy: speed, width: 12, height: 12, damage: 30, life: 18, BulletImageKey: "BulletTypeA", shape: "circle", bulletStyle: "diamond_gold" };
                     FanShotFunc(EnemyBulletArray, v.x, v.y, n, 8, angleDeg, opt, this.EnemyContainer);
                     vIdx++;
                 }
@@ -324,7 +327,7 @@ export class EnemyType4 extends EnemyBase {
         const dm = 1.0 + DifficultyLevel * 0.5;
         let phase = 0;
         let time = 0;
-        while (this.NowHPGuageHP > 0 && this.SkillActivate) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0 && this.SkillActivate) {
             time += 0.5;
             const r = this.NowPlayAreaWidth * 0.08;
             const verts = polygonVertices(this.x, this.y, r, 5, phase);
@@ -339,8 +342,9 @@ export class EnemyType4 extends EnemyBase {
                         vy: 420 * dm,
                         ax: 150 * Math.sin(time) * dm, // 横方向へのうねり
                         ay: 0,
-                        width: 10, height: 10, damage: 25, life: 18,
-                        BulletImageKey: "BulletTypeA", shape: "circle"
+                        width: 12, height: 12, damage: 25, life: 18,
+                        BulletImageKey: "BulletTypeA", shape: "circle",
+                        bulletStyle: "star_magenta"
                     };
                     EnemyBulletArray.push(new Bullet(this.EnemyContainer, v.x, v.y, opt));
                 }
@@ -357,7 +361,7 @@ export class EnemyType4 extends EnemyBase {
     async AttackSkill3(EnemyBulletArray, TargetPlayer) {
         const dm = 1.0 + DifficultyLevel * 0.5;
         let angle = 0;
-        while (this.NowHPGuageHP > 0 && this.SkillActivate) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0 && this.SkillActivate) {
             const baseCount = 6;
             for (let i = 0; i < baseCount; i++) {
                 const a = angle + (i * Math.PI / 3);
@@ -372,6 +376,7 @@ export class EnemyType4 extends EnemyBase {
                     ax: accel * Math.cos(a), ay: accel * Math.sin(a),
                     width: 12, height: 12, damage: 25, life: 18,
                     BulletImageKey: "BulletTypeA", shape: "circle",
+                    bulletStyle: "star_cyan",
                     target: TargetPlayer,
                     trackingStrength: Math.max(0, tracking),
                     maxSpeed: 280
@@ -392,7 +397,7 @@ export class EnemyType4 extends EnemyBase {
 
         const maxLayers = (DifficultyLevel === 2) ? 4 : 6; // Hard:4, Lunatic:6
 
-        while (this.NowHPGuageHP > 0 && this.SkillActivate) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0 && this.SkillActivate) {
             const cx = this.x;
             const cy = this.y + 120;
             const layers = [];
@@ -424,6 +429,7 @@ export class EnemyType4 extends EnemyBase {
                         vy: 120 * Math.sin(angleRad),
                         width: 12, height: 12, damage: 30, life: 20,
                         BulletImageKey: "BulletTypeA", shape: "circle",
+                        bulletStyle: "diamond_purple",
                         // 20px進んだあと完全停止
                         ActivationLength: 20,
                         PostActivationOptions: {
@@ -449,18 +455,18 @@ export class EnemyType4 extends EnemyBase {
         this.CanMoveFlag = false;
 
         let time = 0;
-        while (this.NowHPGuageHP > 0 && this.SkillActivate) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0 && this.SkillActivate) {
             time += 0.08 * dm;
 
             // 1. 同心円状の回転速度差リングを射出してモアレ干渉を誘発
             if (Math.floor(time * 10) % 6 === 0) {
                 const count1 = 16;
-                const opt1 = { vx: 130, vy: 130, width: 10, height: 10, damage: 20, life: 20, BulletImageKey: "BulletTypeA", shape: "circle" };
-                RoundShotFunc(EnemyBulletArray, this.x, this.y, count1, time * 20, opt1, 360, this.EnemyContainer);
+                const opt1 = { vx: 130, vy: 130, width: 12, height: 12, damage: 20, life: 20, BulletImageKey: "BulletTypeA", shape: "circle", bulletStyle: "orb_cyan" };
+                RoundShotFunc(EnemyBulletArray, this.x, this.y, count1, time * 20, opt1, time * 20 + 360, this.EnemyContainer);
 
                 const count2 = 18;
-                const opt2 = { vx: 100, vy: 100, width: 10, height: 10, damage: 20, life: 20, BulletImageKey: "BulletTypeA", shape: "circle" };
-                RoundShotFunc(EnemyBulletArray, this.x, this.y, count2, -time * 15, opt2, 360, this.EnemyContainer);
+                const opt2 = { vx: 100, vy: 100, width: 12, height: 12, damage: 20, life: 20, BulletImageKey: "BulletTypeA", shape: "circle", bulletStyle: "orb_magenta" };
+                RoundShotFunc(EnemyBulletArray, this.x, this.y, count2, -time * 15, opt2, -time * 15 + 360, this.EnemyContainer);
             }
 
             // 2. 斜め上からのランダム格子状の乱入弾
@@ -473,7 +479,8 @@ export class EnemyType4 extends EnemyBase {
                         vx: 120 * dm,
                         vy: 200 * dm,
                         width: 14, height: 14, damage: 20, life: 15,
-                        BulletImageKey: "BulletTypeA", shape: "circle"
+                        BulletImageKey: "BulletTypeA", shape: "circle",
+                        bulletStyle: "diamond_cyan"
                     }));
                 }
             }

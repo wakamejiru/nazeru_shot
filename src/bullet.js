@@ -1,5 +1,8 @@
-import { CharacterTypeEnum, SkillTypeEnum, UltTypeEnum, MainBulletEnum, SubBulletEnum, 
-	character_info_list, skill_info_list,  ult_info_list, main_bulled_info_list, sub_bulled_info_list, ImageAssetPaths} from './game_status.js'; // Bulletクラスもインポート
+import {
+    CharacterTypeEnum, SkillTypeEnum, UltTypeEnum, MainBulletEnum, SubBulletEnum,
+    character_info_list, skill_info_list, ult_info_list, main_bulled_info_list, sub_bulled_info_list, ImageAssetPaths
+} from './game_status.js';
+import { getVisualTexture, getBulletVisualMeta, ADD_BLEND } from './VisualAssets.js';
 
 
 export const ChangeActivation = Object.freeze({
@@ -16,7 +19,7 @@ export const ChangeActivation = Object.freeze({
     CharaSelect10: "CharaSelect10"
 });
 
-    
+
 // ==================================================================
 // Bullet クラスの定義
 // ==================================================================
@@ -25,12 +28,12 @@ export const ChangeActivation = Object.freeze({
 // 打ち出し，設置は各クラスで制御する
 export class Bullet {
     /**
- 	 * コンストラクタ
+       * コンストラクタ
      * @arapm {PixiJS} ScreenContainer : PxiiJSコンテナ
      * @param {number} startX :発射スタート位置X
      * @param {number} startY :発射スタート位置Y
      * @param {number} options :弾の情報
-	 */
+     */
     constructor(ScreenContainer, startX, startY, options = {}) {
         this.BaseConfig = options;
         this.x = startX;
@@ -43,42 +46,69 @@ export class Bullet {
         this.vy = options.vy !== undefined ? options.vy : 0; // Y方向の初速
         this.ax = options.ax !== undefined ? options.ax : 0; // X方向の加速度
         this.ay = options.ay !== undefined ? options.ay : 0; // Y方向の加速度
-		this.jx = options.jx !== undefined ? options.jx : 0; // X方向の加加速度
+        this.jx = options.jx !== undefined ? options.jx : 0; // X方向の加加速度
         this.jy = options.jy !== undefined ? options.jy : 0; // Y方向の加加速度
-
-        // 見た目の弾丸
-        // 画像を使用する
-        this.BulletImageKey = options.BulletImageKey;
-        // 画像読み込み
-		this.spritebullet = this.BulletImageKey ? ImageAssetPaths[this.BulletImageKey] : null;
-		if (this.BulletImageKey && !this.spritebullet) {
-			console.warn(`Player sprite for key "${this.avatar_image_key}" not loaded. Fallback color will be used.`);
-		}
-        
-        this.BulletImageKey = options.BulletImageKey;
-        this.ScreenContainer = ScreenContainer;
-
-        // 1. 画像キーが存在する場合、テクスチャからスプライトを生成
-        if (this.BulletImageKey) {
-            const texture = PIXI.Texture.from(this.BulletImageKey);
-            
-            // テクスチャが存在することを確認（事前にPIXI.Assets.loadしている必要があります）
-            if (texture && texture !== PIXI.Texture.EMPTY) {
-                this.BulletImage = new PIXI.Sprite(texture);
-                this.BulletImage.anchor.set(0.5); // スプライトの中心を基準点に設定
-                this.BulletImage.width = options.width || 10;
-                this.BulletImage.height = options.height || 10;
-                this.ScreenContainer.addChild(this.BulletImage);
-            }
-        }
-
-        this.globalAlpha = options.globalAlpha !== undefined ? options.globalAlpha : 1; // 弾の透明度
 
         // 形状というより当たり判定
         this.shape = options.shape || 'circle'; // デフォルトは円形
-        this.width = options.width || 10;         // 形状に応じた幅 (例: 円形の幅、楕円の横直径)
-        this.height = options.height || 10;        // 形状に応じた高さ (例: 円形の高さ、楕円の縦直径)
+        this.width = options.width || 10;         // 形状に応じた幅
+        this.height = options.height || 10;        // 形状に応じた高さ
         this.orientation = options.orientation || 0; // 形状の向き (ラジアン)
+        this.isPlayerBullet = Boolean(options.isPlayerBullet);
+
+        // SVGビジュアル解決（親コンテナに _bulletLayer / _bossTheme があれば活用）
+        this.ScreenContainer = ScreenContainer;
+        const renderContainer = ScreenContainer?._bulletLayer || ScreenContainer;
+        const visualMeta = getBulletVisualMeta({
+            ...options,
+            width: this.width,
+            height: this.height,
+            shape: this.shape,
+            bossTheme: options.bossTheme || ScreenContainer?._bossTheme,
+        });
+        this.visualMeta = visualMeta;
+        this.fxTint = visualMeta.fxTint;
+        this.globalAlpha = visualMeta.alpha;
+        this.baseDrawWidth = this.width * visualMeta.visualScaleX;
+        this.baseDrawHeight = this.height * visualMeta.visualScaleY;
+        this.spawnAnimDuration = this.isPlayerBullet ? 0 : 0.12;
+
+        // 当たり判定半径（敵弾の白コア中心に一致させて避けやすくする）
+        if (options.HitPointRadius !== undefined) {
+            this.HitPointRadius = options.HitPointRadius;
+        } else if (this.shape === 'circle') {
+            this.HitPointRadius = this.isPlayerBullet
+                ? Math.max(this.width, this.height) * 0.5
+                : Math.min(this.width, this.height) * 0.42;
+        }
+
+        // 見た目の弾丸
+        this.BulletImageKey = options.BulletImageKey;
+        this.spritebullet = this.BulletImageKey ? ImageAssetPaths[this.BulletImageKey] : null;
+
+        // 1. SVGキャッシュ済みテクスチャを優先し、なければ従来テクスチャを使用
+        let texture = visualMeta.textureKey ? getVisualTexture(visualMeta.textureKey) : null;
+        if (!texture && this.BulletImageKey) {
+            texture = PIXI.Texture.from(this.BulletImageKey);
+        }
+        if (texture && texture !== PIXI.Texture.EMPTY && renderContainer) {
+            this.BulletImage = new PIXI.Sprite(texture);
+            this.BulletImage.anchor.set(0.5);
+            this.BulletImage.x = this.x;
+            this.BulletImage.y = this.y;
+            this.BulletImage.width = this.spawnAnimDuration > 0 ? this.baseDrawWidth * 1.55 : this.baseDrawWidth;
+            this.BulletImage.height = this.spawnAnimDuration > 0 ? this.baseDrawHeight * 1.55 : this.baseDrawHeight;
+            this.BulletImage.alpha = this.spawnAnimDuration > 0 ? Math.min(0.3, this.globalAlpha) : this.globalAlpha;
+            if (visualMeta.blendAdd) {
+                this.BulletImage.blendMode = ADD_BLEND;
+            }
+            if (options.orientation !== undefined) {
+                this.BulletImage.rotation = options.orientation;
+            } else if (visualMeta.rotateMode === 'velocity' && (this.vx !== 0 || this.vy !== 0)) {
+                this.BulletImage.rotation = Math.atan2(this.vy, this.vx) + Math.PI / 2;
+            }
+            renderContainer.addChild(this.BulletImage);
+        }
 
 
         this.color = options.color || 'white';
@@ -88,9 +118,9 @@ export class Bullet {
 
         // 追尾用 (将来の拡張用)
         this.target = options.target || null; // 追尾対象 (Player や Enemy インスタンスなど)
-        this.trackingStrength = options.trackingStrength !== undefined ?  options.trackingStrength : 0; // 追尾の強さ (0なら追尾しない)
+        this.trackingStrength = options.trackingStrength !== undefined ? options.trackingStrength : 0; // 追尾の強さ (0なら追尾しない)
         this.maxSpeed = options.maxSpeed !== undefined ? options.maxSpeed : 300; // ピクセル/秒
-    
+
         // 挙動変化のフラグ
         this.ActivationLength = options.ActivationLength || null; // 挙動変化が起こる距離 (0なら即時)
         this.PostActivationOptions = options.PostActivationOptions || null; // 変化後の挙動設定
@@ -103,70 +133,73 @@ export class Bullet {
 
         // サインカーブ用プロパティ
         this.sineWaveEnabled = options.sine_wave_enabled || false;
-        this.initialSineAmplitude  = options.sine_amplitude || 0;
+        this.initialSineAmplitude = options.sine_amplitude || 0;
         this.sineAngularFrequency = options.sine_angular_frequency || 0;
         this.sinePhaseOffset = options.sine_phase_offset || 0;
         this.sineAxis = options.sine_axis || "x"; // "x"または"y"
         this.pathCenterX = startX; // サインカーブの中心線の初期X座標
         this.pathCenterY = startY; // サインカーブの中心線の初期Y座標
         this.sineDecayRate = options.sine_decay_rate;
-        
+
         this.bulletLifeTimer = 0; // 弾が生成されてからの経過時間（サイン関数の時間入力に使う）
 
-        // 反射設定
-        this.bounce = options.bounce || false;
+        // 反射設定 (bounce または bounce_bounds のどちらの指定にも対応)
+        this.bounce = options.bounce || Boolean(options.bounce_bounds);
         if (this.bounce) {
-            this.minXArea = options.minXArea !== undefined ? options.minXArea : null;
-            this.maxXArea = options.maxXArea !== undefined ? options.maxXArea : null;
-            this.minYArea = options.minYArea !== undefined ? options.minYArea : null;
-            this.maxYArea = options.maxYArea !== undefined ? options.maxYArea : null;
-            this.bounceCount = options.bounceCount !== undefined ? options.bounceCount : Infinity;
+            const bounds = options.bounce_bounds || {};
+            this.minXArea = options.minXArea !== undefined ? options.minXArea : (bounds.minX !== undefined ? bounds.minX : null);
+            this.maxXArea = options.maxXArea !== undefined ? options.maxXArea : (bounds.maxX !== undefined ? bounds.maxX : null);
+            this.minYArea = options.minYArea !== undefined ? options.minYArea : (bounds.minY !== undefined ? bounds.minY : null);
+            this.maxYArea = options.maxYArea !== undefined ? options.maxYArea : (bounds.maxY !== undefined ? bounds.maxY : null);
+            this.bounceCount = options.bounceCount !== undefined ? options.bounceCount : (options.bounce_count !== undefined ? options.bounce_count : Infinity);
             this.currentBounceCount = 0;
         }
     }
 
     /**
-	 * ベースからリサイズを行う
-	 */
-    ReiszeBullets(Magnifacture){
-        
+     * ベースからリサイズを行う
+     */
+    ReiszeBullets(Magnifacture) {
+
     }
 
     /**
-	 * 挙動変更関数
-	 */
-    UpdateActivation(){
-        switch(this.PostActivationOptions.ChangeActivation){
+     * 挙動変更関数
+     */
+    UpdateActivation() {
+        switch (this.PostActivationOptions.ChangeActivation) {
             case ChangeActivation.Activate1:
                 // 現在のキャラの方向に向かって一目散に移動
-                if(this.target){
+                if (this.target) {
                     const TaragetX = this.target.x;
                     const TaragetY = this.target.y;
 
                     // 今の座標位置から、ターゲット位置までを直線でつなぐような速度に変更する
                     const NowXPos = this.x;
                     const NowYPos = this.y;
-                    const LengthX = TaragetX - NowXPos;  
+                    const LengthX = TaragetX - NowXPos;
                     const LengthY = TaragetY - NowYPos;
-                    const Distance = Math.sqrt(LengthX*LengthX + LengthY*LengthY) * this.PostActivationOptions.LengthParcent;
-                    const SIN_TARGET = LengthY / Distance;
-                    const COS_TARGET = LengthX / Distance;
-                    const NewSpeed = Math.sqrt(this.PostActivationOptions.vx*this.PostActivationOptions.vx + this.PostActivationOptions.vy*this.PostActivationOptions.vy);
-                    const NewAccel = Math.sqrt(this.PostActivationOptions.ax*this.PostActivationOptions.ax + this.PostActivationOptions.ay*this.PostActivationOptions.ay); 
-                    const NewJeak = Math.sqrt(this.PostActivationOptions.jx*this.PostActivationOptions.jx + this.PostActivationOptions.jy*this.PostActivationOptions.jy); 
-                    
-                    const ActivateSpeedX = COS_TARGET * NewSpeed;
-                    const ActivateSpeedY = SIN_TARGET * NewSpeed;
-                    const ActivateAccelX = SIN_TARGET * NewAccel;
-                    const ActivateAccelY = COS_TARGET * NewAccel;
-                    const ActivateJeakX = SIN_TARGET * NewJeak;
-                    const ActivateJeakY = COS_TARGET * NewJeak;
-                    this.vx = ActivateSpeedX;
-                    this.vy = ActivateSpeedY;
-                    this.ax = ActivateAccelX;
-                    this.ay = ActivateAccelY;
-                    this.jx = ActivateJeakX;
-                    this.jy = ActivateJeakY;
+                    const Distance = Math.sqrt(LengthX * LengthX + LengthY * LengthY);
+                    if (Distance > 0) {
+                        const SIN_TARGET = LengthY / Distance;
+                        const COS_TARGET = LengthX / Distance;
+                        const pvx = this.PostActivationOptions.vx || 0;
+                        const pvy = this.PostActivationOptions.vy || 0;
+                        const pax = this.PostActivationOptions.ax || 0;
+                        const pay = this.PostActivationOptions.ay || 0;
+                        const pjx = this.PostActivationOptions.jx || 0;
+                        const pjy = this.PostActivationOptions.jy || 0;
+                        const NewSpeed = Math.sqrt(pvx * pvx + pvy * pvy);
+                        const NewAccel = Math.sqrt(pax * pax + pay * pay);
+                        const NewJeak = Math.sqrt(pjx * pjx + pjy * pjy);
+
+                        this.vx = COS_TARGET * NewSpeed;
+                        this.vy = SIN_TARGET * NewSpeed;
+                        this.ax = COS_TARGET * NewAccel;
+                        this.ay = SIN_TARGET * NewAccel;
+                        this.jx = COS_TARGET * NewJeak;
+                        this.jy = SIN_TARGET * NewJeak;
+                    }
                 }
                 break;
             case ChangeActivation.ActivateFixed:
@@ -189,12 +222,12 @@ export class Bullet {
     update(deltaTime) {
         if (this.isHit) return;
         this.bulletLifeTimer += deltaTime;
-        
-        if(this.ActivationLength){
+
+        if (this.ActivationLength) {
             if (!this.IsActivated) {
                 if (this.ActivationLength > 0) {
-                    const DistanceSq = (this.x - this.OriginX)**2 + (this.y - this.OriginY)**2;
-                    if (DistanceSq >= this.ActivationLength**2) {
+                    const DistanceSq = (this.x - this.OriginX) ** 2 + (this.y - this.OriginY) ** 2;
+                    if (DistanceSq >= this.ActivationLength ** 2) {
                         this.IsActivated = true;
                         // ここで新しい挙動を定義しておく
                         // 挙動は複数種類用意上で定義している
@@ -203,11 +236,11 @@ export class Bullet {
                 }
             }
         }// else if 距離による差動
-        
 
-       if (this.target && this.trackingStrength > 0) { // targetPlayerの代わりにthis.targetを使う
-            const targetCenterX = this.target.x + (this.target.width ? this.target.width / 2 : 0);
-            const targetCenterY = this.target.y + (this.target.height ? this.target.height / 2 : 0);
+
+        if (this.target && this.trackingStrength > 0) { // targetPlayerの代わりにthis.targetを使う
+            const targetCenterX = this.target.x;
+            const targetCenterY = this.target.y;
             const targetDx = targetCenterX - this.x;
             const targetDy = targetCenterY - this.y;
             const angleToTarget = Math.atan2(targetDy, targetDx);
@@ -232,26 +265,26 @@ export class Bullet {
 
             currentAngle += effectiveTurn;
 
-            const speedMagnitude = Math.sqrt(this.vx**2 + this.vy**2) || this.maxSpeed;
+            const speedMagnitude = Math.sqrt(this.vx ** 2 + this.vy ** 2) || this.maxSpeed;
 
             this.vx = Math.cos(currentAngle) * speedMagnitude;
             this.vy = Math.sin(currentAngle) * speedMagnitude;
         }
 
-		// 2. 加加速度による加速度の変化
-		this.ax += this.jx * deltaTime;
-		this.ay += this.jy * deltaTime;
-		
+        // 2. 加加速度による加速度の変化
+        this.ax += this.jx * deltaTime;
+        this.ay += this.jy * deltaTime;
+
         // 3. 加速度による速度変化
         this.vx += this.ax * deltaTime;
         this.vy += this.ay * deltaTime;
 
         // (オプション) 最大速度制限
-        const currentSpeedSq = this.vx**2 + this.vy**2;
-        if (this.maxSpeed > 0 && currentSpeedSq > this.maxSpeed**2 ) {
-             const currentSpeed = Math.sqrt(currentSpeedSq);
-             this.vx = (this.vx / currentSpeed) * this.maxSpeed;
-             this.vy = (this.vy / currentSpeed) * this.maxSpeed;
+        const currentSpeedSq = this.vx ** 2 + this.vy ** 2;
+        if (this.maxSpeed > 0 && currentSpeedSq > this.maxSpeed ** 2) {
+            const currentSpeed = Math.sqrt(currentSpeedSq);
+            this.vx = (this.vx / currentSpeed) * this.maxSpeed;
+            this.vy = (this.vy / currentSpeed) * this.maxSpeed;
         }
 
 
@@ -302,9 +335,9 @@ export class Bullet {
             }
         }
 
-        // 3. 最終的な描画位置 (this.x, this.y は左上) を計算
-        let finalDrawX = this.pathCenterX - this.width / 2;
-        let finalDrawY = this.pathCenterY - this.height / 2;
+        // 3. 最終的な描画位置 (this.x, this.y は中心座標。Spriteのanchorは0.5) を計算
+        let finalDrawX = this.pathCenterX;
+        let finalDrawY = this.pathCenterY;
 
         if (this.sineWaveEnabled && this.initialSineAmplitude !== 0) {
             // ★現在の振幅を計算 (指数関数的減衰)
@@ -315,12 +348,12 @@ export class Bullet {
 
             // 振幅が非常に小さくなったら、波の計算を省略してもよい (パフォーマンスのため)
             if (currentAmplitude > 0.01) { // 例: 0.01ピクセル未満は無視
-                // X軸方向に揺れるサインカーブと仮定
-                const offsetX = currentAmplitude * Math.sin(this.sineAngularFrequency * this.bulletLifeTimer + this.sinePhaseOffset);
-                finalDrawX += offsetX;
-            } else {
-                // 振幅がほぼ0になったら、以降はサインカーブを無効にしても良い
-                // this.sineWaveEnabled = false; 
+                const offset = currentAmplitude * Math.sin(this.sineAngularFrequency * this.bulletLifeTimer + this.sinePhaseOffset);
+                if (this.sineAxis === "y") {
+                    finalDrawY += offset;
+                } else {
+                    finalDrawX += offset;
+                }
             }
         }
 
@@ -330,19 +363,46 @@ export class Bullet {
     }
 
     /**
- 	 * 現在の弾の位置情報から、弾の画像場所を更新する
-	 */
+       * 現在の弾の位置情報から、弾の画像場所を更新する
+     */
     DrwaUpdate() {
-        
-        if (this.isHit) return;
+        if (this.isHit || !this.BulletImage) return;
         this.BulletImage.x = this.x;
         this.BulletImage.y = this.y;
+
+        // 敵弾の出現アニメーション（1.55倍→1.0倍・薄→鮮明へ素早く収束）
+        if (this.spawnAnimDuration > 0 && this.bulletLifeTimer < this.spawnAnimDuration) {
+            const t = Math.min(1, this.bulletLifeTimer / this.spawnAnimDuration);
+            const scaleFactor = 1.55 - 0.55 * t;
+            this.BulletImage.width = this.baseDrawWidth * scaleFactor;
+            this.BulletImage.height = this.baseDrawHeight * scaleFactor;
+            this.BulletImage.alpha = 0.25 + (this.globalAlpha - 0.25) * t;
+        } else {
+            if (this.BulletImage.width !== this.baseDrawWidth) {
+                this.BulletImage.width = this.baseDrawWidth;
+                this.BulletImage.height = this.baseDrawHeight;
+            }
+            this.BulletImage.alpha = this.globalAlpha;
+        }
+
+        // ビジュアル回転更新
+        if (this.visualMeta) {
+            if (this.visualMeta.rotateMode === 'velocity' && (this.vx !== 0 || this.vy !== 0)) {
+                const rot = Math.atan2(this.vy, this.vx) + Math.PI / 2;
+                this.BulletImage.rotation = rot;
+                if (this.shape === 'rectangle') {
+                    this.orientation = rot;
+                }
+            } else if (this.visualMeta.rotateMode === 'spin') {
+                this.BulletImage.rotation = this.bulletLifeTimer * this.visualMeta.spinSpeed;
+            }
+        }
     }
 
-     /**
-     * 弾のアセット（画像）をまとめて読み込むための静的メソッド
-     * @param {Array<object>} bulletInfoLists - 弾情報のリストが入った配列 (例: [main_bulled_info_list, sub_bulled_info_list])
-     */
+    /**
+    * 弾のアセット（画像）をまとめて読み込むための静的メソッド
+    * @param {Array<object>} bulletInfoLists - 弾情報のリストが入った配列 (例: [main_bulled_info_list, sub_bulled_info_list])
+    */
     static async loadAssets(bulletInfoLists) {
         const assetKeysToLoad = new Set();
 
@@ -392,7 +452,7 @@ export class Bullet {
             // true を渡すと、ベーステクスチャも破棄されるため、他のスプライトで同じテクスチャを使用している場合は注意が必要です。
             // 弾ごとの専用テクスチャであれば true で問題ありません。
             // 共有テクスチャの場合は false に設定します。
-            this.BulletImage.destroy({ children: true, texture: false, baseTexture: false }); 
+            this.BulletImage.destroy({ children: true, texture: false, baseTexture: false });
             this.BulletImage = null; // 参照をクリア
         }
 

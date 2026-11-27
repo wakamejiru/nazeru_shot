@@ -25,14 +25,30 @@ export let DifficultyLevel = 1; // 0がeasy
 // リザルト画面に渡すゲーム結果
 export let LastScore = 0;
 export let LastIsGameClear = false;
+export const ClearedStages = new Set();
 
 export function SetLastResult(score, isGameClear){
 	LastScore = score;
 	LastIsGameClear = isGameClear;
+	if (isGameClear) {
+		ClearedStages.add(MapIndex);
+	}
 }
 
 export function ChangeMapIndex(number){
 	MapIndex = number;
+}
+
+export function ChangeDifficultyLevel(level){
+	const parsed = parseInt(level, 10);
+	if (Number.isNaN(parsed)) return;
+	DifficultyLevel = Math.max(0, Math.min(3, parsed));
+}
+
+export function ChangeCharaIndex(index){
+	const parsed = parseInt(index, 10);
+	if (Number.isNaN(parsed)) return;
+	CharaIndex = Math.max(0, parsed);
 }
 
 

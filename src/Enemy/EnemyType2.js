@@ -124,7 +124,7 @@ export class EnemyType2 extends EnemyBase {
     async pattern1_Loop(EnemyBulletArray, TargetPlayer, initialDelay) {
         await wait(initialDelay);
 
-        while (this.NowHPGuageHP > 0) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0) {
             const dm = 1.0 + DifficultyLevel * 0.5;
             if ((this.NowHPGuageHP > 0) && (this.SkillActivate == false)) {
                 const dx = TargetPlayer.x - this.x;
@@ -141,6 +141,7 @@ export class EnemyType2 extends EnemyBase {
                     vx: speed, vy: speed, ax: 0, ay: 0, jx: 0, jy: 0,
                     width: 20, height: 20, damage: 20, life: 15,
                     BulletImageKey: "BulletTypeA", shape: "circle",
+                    bulletStyle: "needle_cyan",
                     turnRate: 0.15 * turnDirection * dm
                 };
 
@@ -159,7 +160,7 @@ export class EnemyType2 extends EnemyBase {
     async pattern2_Loop(EnemyBulletArray, TargetPlayer, initialDelay) {
         await wait(initialDelay);
 
-        while (this.NowHPGuageHP > 0) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0) {
             const dm = 1.0 + DifficultyLevel * 0.4;
             if ((this.NowHPGuageHP > 0) && (this.SkillActivate == false)) {
                 this.CanMoveFlag = false;
@@ -172,8 +173,9 @@ export class EnemyType2 extends EnemyBase {
                 // 円形弾幕を同時に放つ
                 const bulletOptionsCircle = {
                     vx: 120 * dm, vy: 120 * dm, ax: 0, ay: 0, jx: 0, jy: 0,
-                    width: 10, height: 10, damage: 15, life: 15,
-                    BulletImageKey: "BulletTypeA", shape: "circle"
+                    width: 12, height: 12, damage: 15, life: 15,
+                    BulletImageKey: "BulletTypeA", shape: "circle",
+                    bulletStyle: "orb_magenta"
                 };
                 RoundShotFunc(EnemyBulletArray, this.x, this.y, 16, 0, bulletOptionsCircle, 360, this.EnemyContainer);
 
@@ -196,7 +198,8 @@ export class EnemyType2 extends EnemyBase {
                             vx: 550 * dm * Math.cos(angleRad),
                             vy: 550 * dm * Math.sin(angleRad),
                             width: 25, height: 25, damage: 30, life: 1,
-                            BulletImageKey: "BulletTypeA", shape: "circle"
+                            BulletImageKey: "BulletTypeA", shape: "circle",
+                            bulletStyle: "orb_cyan"
                         };
                         EnemyBulletArray.push(new Bullet(this.EnemyContainer, sx, sy, bulletOptionsBeam));
                     }
@@ -217,7 +220,7 @@ export class EnemyType2 extends EnemyBase {
     async pattern3_Loop(EnemyBulletArray, TargetPlayer, initialDelay) {
         await wait(initialDelay);
 
-        while (this.NowHPGuageHP > 0) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0) {
             const dm = 1.0 + DifficultyLevel * 0.4;
             if ((this.NowHPGuageHP > 0) && (this.SkillActivate == false)) {
                 // 1. 放物線上昇弾
@@ -231,7 +234,8 @@ export class EnemyType2 extends EnemyBase {
                         ax: 0,
                         ay: 180 * dm,  // 下方向への加速度（重力）
                         width: 12, height: 12, damage: 20, life: 20,
-                        BulletImageKey: "BulletTypeA", shape: "circle"
+                        BulletImageKey: "BulletTypeA", shape: "circle",
+                        bulletStyle: "orb_gold"
                     };
                     EnemyBulletArray.push(new Bullet(this.EnemyContainer, startX, bottomY, bulletOptionsBottom));
                 }
@@ -253,7 +257,8 @@ export class EnemyType2 extends EnemyBase {
                         ax: accel * dm * Math.cos(angle),
                         ay: accel * dm * Math.sin(angle),
                         width: 14, height: 14, damage: 25, life: 10,
-                        BulletImageKey: "BulletTypeA", shape: "circle"
+                        BulletImageKey: "BulletTypeA", shape: "circle",
+                        bulletStyle: "diamond_magenta"
                     };
                     EnemyBulletArray.push(new Bullet(this.EnemyContainer, this.x, this.y, bulletOptionsRhombus));
                 }
@@ -270,7 +275,7 @@ export class EnemyType2 extends EnemyBase {
         this.CanMoveFlag = false;
 
         let baseAngle = 0;
-        while ((this.NowHPGuageHP > 0) && (this.SkillActivate == true)) {
+        while (!this.IsDestroyed && (this.NowHPGuageHP > 0) && (this.SkillActivate == true)) {
             const count = 18 + Math.floor(6 * DifficultyLevel);
             const radius = this.NowPlayAreaWidth * 0.15;
             
@@ -290,7 +295,8 @@ export class EnemyType2 extends EnemyBase {
                     sine_angular_frequency: Math.PI * 1.5,
                     sine_axis: "x",
                     width: 14, height: 14, damage: 30, life: 20,
-                    BulletImageKey: "BulletTypeA", shape: "circle"
+                    BulletImageKey: "BulletTypeA", shape: "circle",
+                    bulletStyle: "orb_cyan"
                 };
                 EnemyBulletArray.push(new Bullet(this.EnemyContainer, sx, sy, bulletOptions));
             }
@@ -309,7 +315,7 @@ export class EnemyType2 extends EnemyBase {
         this.CanMoveFlag = false;
 
         let elapsed = 0;
-        while ((this.NowHPGuageHP > 0) && (this.SkillActivate == true)) {
+        while (!this.IsDestroyed && (this.NowHPGuageHP > 0) && (this.SkillActivate == true)) {
             // 予測線を表示
             await showAreaWarning(
                 this.EnemyContainer,
@@ -335,7 +341,8 @@ export class EnemyType2 extends EnemyBase {
                     vx: 0,
                     vy: 850,
                     width: beamWidth, height: 30, damage: 35, life: 1,
-                    BulletImageKey: "BulletTypeA", shape: "circle"
+                    BulletImageKey: "BulletTypeA", shape: "circle",
+                    bulletStyle: "laser_cyan"
                 };
                 EnemyBulletArray.push(new Bullet(this.EnemyContainer, this.x, this.y, bulletOptionsBeam));
 
@@ -352,7 +359,8 @@ export class EnemyType2 extends EnemyBase {
                     sine_axis: "x",
                     width: 12, height: 12, damage: 20, life: 25,
                     target: TargetPlayer, trackingStrength: 0.6 * dm,
-                    BulletImageKey: "BulletTypeA", shape: "circle"
+                    BulletImageKey: "BulletTypeA", shape: "circle",
+                    bulletStyle: "star_magenta"
                 };
                 EnemyBulletArray.push(new Bullet(this.EnemyContainer, strayX, strayY, strayOptions));
 
@@ -372,13 +380,13 @@ export class EnemyType2 extends EnemyBase {
         this.CanMoveFlag = false;
 
         let angleRad = 0;
-        const beamLengths = 8;
+        const beamLengths = 6;
         const rotationSpeed = 0.5 * dm; // 回転角速度
 
-        while ((this.NowHPGuageHP > 0) && (this.SkillActivate == true)) {
+        while (!this.IsDestroyed && (this.NowHPGuageHP > 0) && (this.SkillActivate == true)) {
             // 十字ビームを連続配置
             for (let dist = 1; dist <= beamLengths; dist++) {
-                const len = dist * 40;
+                const len = dist * 45;
                 for (let b = 0; b < 4; b++) {
                     const finalAngle = angleRad + (b * Math.PI / 2);
                     const sx = this.x + len * Math.cos(finalAngle);
@@ -387,21 +395,22 @@ export class EnemyType2 extends EnemyBase {
                     // 静止する「残光弾」を設置
                     const bulletOptionsStray = {
                         vx: 0, vy: 0, ax: 0, ay: 0,
-                        width: 12, height: 12, damage: 20, life: 10,
-                        BulletImageKey: "BulletTypeA", shape: "circle"
+                        width: 14, height: 14, damage: 20, life: 10,
+                        BulletImageKey: "BulletTypeA", shape: "circle",
+                        bulletStyle: "star_gold"
                     };
                     const bullet = new Bullet(this.EnemyContainer, sx, sy, bulletOptionsStray);
                     EnemyBulletArray.push(bullet);
 
-                    // 数秒後に残光弾を消滅させるタイマーをセット
+                    // 1.5秒後に残光弾を消滅させるタイマーをセット
                     setTimeout(() => {
                         if (bullet && !bullet.isHit) bullet.destroy();
-                    }, 2500);
+                    }, 1500);
                 }
             }
 
-            angleRad += rotationSpeed * 0.1;
-            await wait(0.1);
+            angleRad += rotationSpeed * 0.15;
+            await wait(0.15);
         }
         this.CanMoveFlag = true;
     }
@@ -414,7 +423,7 @@ export class EnemyType2 extends EnemyBase {
         this.CanMoveFlag = false;
 
         let fireAngle = 45;
-        while ((this.NowHPGuageHP > 0) && (this.SkillActivate == true)) {
+        while (!this.IsDestroyed && (this.NowHPGuageHP > 0) && (this.SkillActivate == true)) {
             const count = 4 + Math.floor(DifficultyLevel);
             
             // 扇状に反射レーザーを射出
@@ -432,6 +441,7 @@ export class EnemyType2 extends EnemyBase {
                     ax: 0, ay: 0, jx: 0, jy: 0,
                     width: 14, height: 14, damage: 25, life: 30,
                     BulletImageKey: "BulletTypeA", shape: "circle",
+                    bulletStyle: "diamond_cyan",
                     // 反射の設定
                     bounce: true,
                     minXArea: this.StartAreaX,

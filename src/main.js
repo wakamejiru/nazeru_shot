@@ -26,6 +26,9 @@ import * as CharaSelectScreen from './Screens/CharaSelectScreen.js';
 import * as GameScreen from './Screens/GameScreen.js';
 import * as ResultScreen from './Screens/ResultScreen.js';
 import * as Bullet from './bullet.js';
+import { preloadVisualAssets } from './VisualAssets.js';
+import { preloadMapVisualAssets } from './MapVisualAssets.js';
+import { preloadUiVisualAssets } from './UiVisualAssets.js';
 
 
 
@@ -46,8 +49,13 @@ const OVERALL_BASE_HEIGHT = 1080;
 const OverallAspectRatio = OVERALL_BASE_WIDTH / OVERALL_BASE_HEIGHT; // 画面比率
 
 
-// 弾の画像群はすでに読み込んでおく、いちいち読み込めないので
-await Bullet.Bullet.loadAssets([main_bulled_info_list, sub_bulled_info_list]);
+// 弾の画像群とプロシージャルSVGテクスチャを起動時に読み込む
+await Promise.all([
+    Bullet.Bullet.loadAssets([main_bulled_info_list, sub_bulled_info_list]),
+    preloadVisualAssets(),
+    preloadMapVisualAssets(),
+    preloadUiVisualAssets()
+]);
 
 
 // HTMLファイルで定義されたCanvas要素を取得

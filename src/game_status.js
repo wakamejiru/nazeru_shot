@@ -101,8 +101,8 @@ export const  main_bulled_info_list = {
         ballet_name:"メインウエポン1",
         ball_image_key: "BulletTypeA",
         ball_shape: "circle", // ★形状タイプ: 'rectangle', 'circle', 'ellipse', 'rhombus', 'cone'(当たり判定)
-        bullet_width: 15.0,
-        bullet_height: 15.0,
+        bullet_width: 16.0,
+        bullet_height: 16.0,
         orientation: 0.0, // 回転数
         x_speed:0,
         y_speed:1500,
@@ -138,8 +138,8 @@ export const  main_bulled_info_list = {
         ballet_name:"メインウエポン1",
         ball_image_key: "BulletTypeA",
         ball_shape: "circle", // ★形状タイプ: 'rectangle', 'circle', 'ellipse', 'rhombus', 'cone'(当たり判定)
-        bullet_width: 15.0,
-        bullet_height: 15.0,
+        bullet_width: 16.0,
+        bullet_height: 16.0,
         orientation: 0.0, // 回転数
         x_speed:0,
         y_speed:1500,
@@ -176,8 +176,8 @@ export const  main_bulled_info_list = {
         ballet_name:"メインウエポン1",
         ball_image_key: "BulletTypeA",
         ball_shape: "circle", // ★形状タイプ: 'rectangle', 'circle', 'ellipse', 'rhombus', 'cone'(当たり判定)
-        bullet_width: 15.0,
-        bullet_height: 15.0,
+        bullet_width: 16.0,
+        bullet_height: 16.0,
         orientation: 0.0, // 回転数
         x_speed:0,
         y_speed:1500,
@@ -214,8 +214,8 @@ export const  main_bulled_info_list = {
         ballet_name:"メインウエポン1",
         ball_image_key: "BulletTypeA",
         ball_shape: "circle", // ★形状タイプ: 'rectangle', 'circle', 'ellipse', 'rhombus', 'cone'(当たり判定)
-        bullet_width: 15.0,
-        bullet_height: 15.0,
+        bullet_width: 16.0,
+        bullet_height: 16.0,
         orientation: 0.0, // 回転数
         x_speed:0,
         y_speed:1500,
@@ -261,8 +261,8 @@ export const  sub_bulled_info_list = {
         ballet_name:"メインウエポン1",
         ball_image_key: "BulletTypeA",
         ball_shape: "circle", // ★形状タイプ: 'rectangle', 'circle', 'ellipse', 'rhombus', 'cone'(当たり判定)
-        bullet_width: 8.0,
-        bullet_height: 8.0,
+        bullet_width: 10.0,
+        bullet_height: 10.0,
         orientation: 0.0, // 回転数
         x_speed:0,
         y_speed:1200,
@@ -271,7 +271,7 @@ export const  sub_bulled_info_list = {
         jeak_x:0,
         jeak_y:0,
         color: 'rgb(255, 255, 255)',
-        damage: 5,
+        damage: 7,
         bulled_life: 3,
         bulled_maxSpeed: 10000,
         rate:0.2,
@@ -299,8 +299,8 @@ export const  sub_bulled_info_list = {
         ballet_name:"メインウエポン1",
         ball_image_key: "BulletTypeA",
         ball_shape: "circle", // ★形状タイプ: 'rectangle', 'circle', 'ellipse', 'rhombus', 'cone'(当たり判定)
-        bullet_width: 8.0,
-        bullet_height: 8.0,
+        bullet_width: 10.0,
+        bullet_height: 10.0,
         orientation: 0.0, // 回転数
         x_speed:0,
         y_speed:1200,
@@ -309,7 +309,7 @@ export const  sub_bulled_info_list = {
         jeak_x:0,
         jeak_y:0,
         color: 'rgb(255, 255, 255)',
-        damage: 5,
+        damage: 7,
         bulled_life: 3,
         bulled_maxSpeed: 10000,
         rate:0.2,
@@ -337,8 +337,8 @@ export const  sub_bulled_info_list = {
         ballet_name:"メインウエポン1",
         ball_image_key: "BulletTypeA",
         ball_shape: "circle", // ★形状タイプ: 'rectangle', 'circle', 'ellipse', 'rhombus', 'cone'(当たり判定)
-        bullet_width: 8.0,
-        bullet_height: 8.0,
+        bullet_width: 10.0,
+        bullet_height: 10.0,
         orientation: 0.0, // 回転数
         x_speed:0,
         y_speed:1200,
@@ -347,7 +347,7 @@ export const  sub_bulled_info_list = {
         jeak_x:0,
         jeak_y:0,
         color: 'rgb(255, 255, 255)',
-        damage: 5,
+        damage: 7,
         bulled_life: 3,
         bulled_maxSpeed: 10000,
         rate:0.2,
@@ -375,8 +375,8 @@ export const  sub_bulled_info_list = {
         ballet_name:"メインウエポン1",
         ball_image_key: "BulletTypeA",
         ball_shape: "circle", // ★形状タイプ: 'rectangle', 'circle', 'ellipse', 'rhombus', 'cone'(当たり判定)
-        bullet_width: 8.0,
-        bullet_height: 8.0,
+        bullet_width: 10.0,
+        bullet_height: 10.0,
         orientation: 0.0, // 回転数
         x_speed:0,
         y_speed:1200,
@@ -385,7 +385,7 @@ export const  sub_bulled_info_list = {
         jeak_x:0,
         jeak_y:0,
         color: 'rgb(255, 255, 255)',
-        damage: 5,
+        damage: 7,
         bulled_life: 3,
         bulled_maxSpeed: 10000,
         rate:0.2,
@@ -627,10 +627,10 @@ export const  character_info_list = {
         sprite_base_draw_width: 40,      // アバターの (ピクセル)
         sprite_base_draw_height: 40,     // アバターの (ピクセル)
         hitpoint_image_key: "HitImageTypeA", // ヒットポイントの画像
-        hitpoint_radius:8.0,
+        hitpoint_radius:6.0,
 
-        character_speed:200,
-        character_maxhp:1000000,
+        character_speed:450,
+        character_maxhp:250,
         character_mag:0.5,
         character_skill1: skill_info_list[SkillTypeEnum.SKILL_1],
         character_skill2: skill_info_list[SkillTypeEnum.SKILL_2],
@@ -754,7 +754,7 @@ export const  enemy_info_list = {
     {
         enemy_name:"ENEMY1",
         enemy_image_key:"EnemyTypeA",
-        enemy_hitpoint_radius:100,
+        enemy_hitpoint_radius:70,
         enemy_width:150,
         enemy_height:150,
         enemy_speed:100,
@@ -774,7 +774,7 @@ export const  enemy_info_list = {
     {
         enemy_name:"ENEMY3",
         enemy_image_key:"EnemyTypeA",
-        enemy_hitpoint_radius:100,
+        enemy_hitpoint_radius:70,
         enemy_width:150,
         enemy_height:150,
         enemy_speed:120,
@@ -794,7 +794,7 @@ export const  enemy_info_list = {
     {
         enemy_name:"ENEMY4",
         enemy_image_key:"EnemyTypeA",
-        enemy_hitpoint_radius:100,
+        enemy_hitpoint_radius:70,
         enemy_width:150,
         enemy_height:150,
         enemy_speed:110,
@@ -814,7 +814,7 @@ export const  enemy_info_list = {
     {
         enemy_name:"ENEMY5",
         enemy_image_key:"EnemyTypeA",
-        enemy_hitpoint_radius:100,
+        enemy_hitpoint_radius:70,
         enemy_width:150,
         enemy_height:150,
         enemy_speed:130,
@@ -834,7 +834,7 @@ export const  enemy_info_list = {
     {
         enemy_name:"ENEMY6",
         enemy_image_key:"EnemyTypeA",
-        enemy_hitpoint_radius:100,
+        enemy_hitpoint_radius:70,
         enemy_width:150,
         enemy_height:150,
         enemy_speed:140,
@@ -854,7 +854,7 @@ export const  enemy_info_list = {
     {
         enemy_name:"ENEMY7",
         enemy_image_key:"EnemyTypeA",
-        enemy_hitpoint_radius:100,
+        enemy_hitpoint_radius:70,
         enemy_width:150,
         enemy_height:150,
         enemy_speed:150,
@@ -874,7 +874,7 @@ export const  enemy_info_list = {
     {
         enemy_name:"ENEMY8",
         enemy_image_key:"EnemyTypeA",
-        enemy_hitpoint_radius:100,
+        enemy_hitpoint_radius:70,
         enemy_width:150,
         enemy_height:150,
         enemy_speed:130,
@@ -894,7 +894,7 @@ export const  enemy_info_list = {
     {
         enemy_name:"ENEMY9",
         enemy_image_key:"EnemyTypeA",
-        enemy_hitpoint_radius:100,
+        enemy_hitpoint_radius:70,
         enemy_width:150,
         enemy_height:150,
         enemy_speed:160,
@@ -914,7 +914,7 @@ export const  enemy_info_list = {
     {
         enemy_name:"ENEMY10",
         enemy_image_key:"EnemyTypeA",
-        enemy_hitpoint_radius:100,
+        enemy_hitpoint_radius:70,
         enemy_width:150,
         enemy_height:150,
         enemy_speed:170,
@@ -934,7 +934,7 @@ export const  enemy_info_list = {
     {
         enemy_name:"EXTRA1",
         enemy_image_key:"EnemyTypeA",
-        enemy_hitpoint_radius:100,
+        enemy_hitpoint_radius:70,
         enemy_width:150,
         enemy_height:150,
         enemy_speed:180,

@@ -1,516 +1,602 @@
-import { CustomButton } from "../Buttons/ButtonBase.js";
-import { ImageAssetPaths } from '../game_status.js'; 
-import { BaseScreen, FRAME_DURATION, SCREEN_STATE } from './BaseScreen.js';
-// タイトル画面
+import { MusicOrVoicePaths } from '../game_status.js';
+import { BaseScreen, SCREEN_STATE } from './BaseScreen.js';
+import { ADD_BLEND, preloadVisualAssets, getVisualTexture } from '../VisualAssets.js';
+import {
+    preloadUiVisualAssets,
+    getUiVisualTexture,
+    makeStrokeOpt,
+    fillRect,
+    drawRoundedPanel,
+    drawOrnateLacquerCard,
+    strokeLine,
+    makeInteractive,
+    createAmbientPetals,
+    updateAmbientPetals,
+    loadSystemSe,
+    playSystemSe,
+    fitLogicalRoot,
+} from '../UiVisualAssets.js';
 
-// 項目は5つ
+// タイトル画面（互換のためクラス名 TitileScreen を維持）
+
+const BASE_W = 1920;
+const BASE_H = 1080;
+
 const ButtonID = Object.freeze({
-    Button1: "Game Start",
-    Button2: "Extra Mode",
-    Button3: "Gallery",
-    Button4: "Audio Room",
-    Button5: "OPTION",
+    Button1: 'Game Start',
+    Button2: 'Extra Mode',
+    Button3: 'Gallery',
+    Button4: 'Audio Room',
+    Button5: 'OPTION',
 });
 
-const TitleButtonSizeWidth = 400;
-const TitleButtonSizeHeight = 130;
-
-// --- ボタンの設定 ---
-const ButtonConfigs = [
-    {
-        id: "game_start",
-        width: TitleButtonSizeWidth,
-        height: TitleButtonSizeHeight,
-        label: ButtonID.Button1,
-        iconPath: '',
-        soundPath: 'system45',
-        shape: {
-			cornerRadius: 20
-		},
-		fill_colors: {
-			normal: 0xFFFFFF,
-			selected: 0x7fffd4,
-			pressed: 0x48d1cc,
-		},
-		stroke:{
-			width: 3,
-			color: {
-				normal:   0x000000,
-				selected: 0xFFFFFF,
-				pressed:  0x48d1cc,
-			},
-		},
-			
-    },
-	{
-        id: "extra_mode",
-        width: TitleButtonSizeWidth,
-        height: TitleButtonSizeHeight,
-        label: ButtonID.Button2,
-        iconPath: '',
-        soundPath: 'system45',
-        shape: {
-			cornerRadius: 20
-		},
-		fill_colors: {
-			normal: 0xFFFFFF,
-			selected: 0x7fffd4,
-			pressed: 0x48d1cc,
-		},
-		stroke:{
-			width: 3,
-			color: {
-				normal:   0x000000,
-				selected: 0xFFFFFF,
-				pressed:  0x48d1cc,
-			},
-		},
-    },
-	{
-        id: "gallery",
-        width: TitleButtonSizeWidth,
-        height: TitleButtonSizeHeight,
-        label: ButtonID.Button3,
-        iconPath: '',
-        soundPath: 'system45',
-        shape: {
-			cornerRadius: 20
-		},
-		fill_colors: {
-			normal: 0xFFFFFF,
-			selected: 0x7fffd4,
-			pressed: 0x48d1cc,
-		},
-		stroke:{
-			width: 3,
-			color: {
-				normal:   0x000000,
-				selected: 0xFFFFFF,
-				pressed:  0x48d1cc,
-			},
-		},
-    },
-	{
-        id: "audio_room",
-        width: TitleButtonSizeWidth,
-        height: TitleButtonSizeHeight,
-        label: ButtonID.Button4,
-        iconPath: '',
-        soundPath: 'system45',
-        shape: {
-			cornerRadius: 20
-		},
-		fill_colors: {
-			normal: 0xFFFFFF,
-			selected: 0x7fffd4,
-			pressed: 0x48d1cc,
-		},
-		stroke:{
-			width: 3,
-			color: {
-				normal:   0x000000,
-				selected: 0xFFFFFF,
-				pressed:  0x48d1cc,
-			},
-		},
-    },
-	{
-        id: "option",
-        width: TitleButtonSizeWidth,
-        height: TitleButtonSizeHeight,
-        label: ButtonID.Button5,
-        iconPath: '',
-        soundPath: 'system45',
-        shape: {
-			cornerRadius: 20
-		},
-		fill_colors: {
-			normal: 0xFFFFFF,
-			selected: 0x7fffd4,
-			pressed: 0x48d1cc,
-		},
-		stroke:{
-			width: 3,
-			color: {
-				normal:   0x000000,
-				selected: 0xFFFFFF,
-				pressed:  0x48d1cc,
-			},
-		},
-    }
-];
-
-
 export const TitleScreenImages = [
-  "titleImageBg",
-  "gameLogo"
+    'titleImageBg',
+    'gameLogo',
 ];
 
 const ButtonDescriptions = {
-    "game_start": "メインゲームです．",
-    "extra_mode": "メインゲームクリア後に行える、特別なモードです。",
-    "gallery": "イラストや動画，開発者の愚痴を鑑賞できます。",
-    "audio_room": "ゲーム内で使用されているBGMを聴くことができます。",
-    "option": "操作方法など，ゲームの各種設定を変更します。"
+    game_start: 'メインゲームです．',
+    extra_mode: 'メインゲームクリア後に行える、特別なモードです。',
+    gallery: 'イラストや動画，開発者の愚痴を鑑賞できます。',
+    audio_room: 'ゲーム内で使用されているBGMを聴くことができます。',
+    option: '操作方法など，ゲームの各種設定を変更します。',
 };
 
-export class TitileScreen extends BaseScreen{
-	/**
+const TITLE_MENU_ITEMS = Object.freeze([
+    { id: 'game_start', label: ButtonID.Button1, jpSub: '物語開始', ready: true },
+    { id: 'extra_mode', label: ButtonID.Button2, jpSub: '番外挑戦', ready: false },
+    { id: 'gallery', label: ButtonID.Button3, jpSub: '幻想画廊', ready: false },
+    { id: 'audio_room', label: ButtonID.Button4, jpSub: '音楽室', ready: false },
+    { id: 'option', label: ButtonID.Button5, jpSub: '各種設定', ready: false },
+]);
+
+export class TitileScreen extends BaseScreen {
+    /**
      * コンストラクタ
      * @param {PIXI.Application} App - メインPixiインスタンス
      * @param {SCREEN_STATE} ScreenState - このインスタンスがどの画面を指すか
      */
-    constructor(App, ScreenState){
+    constructor(App, ScreenState) {
         super(App, ScreenState);
-		this.TitleTextures = [];
-		this.TitleBackgroundImage = null;
-		this.buttons = [];
-		this.descriptionContainer = null; // 全体をまとめるコンテナ
-        this.descriptionBackground = null;  // 背景パネル
-        this.descriptionText = null;        // テキスト
+        this.TitleTextures = [];
+        this.TitleBackgroundImage = null;
+        this.buttons = [];
+        this.descriptionContainer = null;
+        this.descriptionBackground = null;
+        this.descriptionText = null;
 
-		
-		// 現在選択されているボタンを記憶する
-		this.NowSelectButton = ButtonID.Button1; // 初期はボタン1
-		this.selectedButtonIndex = 0;
-        this.InputCooldown = 0;       // キー入力のクールダウンタイマー
-        this.COOLDOWN_TIME = 0.2;     // キー入力のクールダウン時間(秒)
+        this.NowSelectButton = ButtonID.Button1;
+        this.selectedButtonIndex = 0;
+        this.InputCooldown = 0;
+        this.COOLDOWN_TIME = 0.18;
+
+        this._elapsed = 0;
+        this._mouseConfirmed = false;
+        this._toastTimer = 0;
+        this._confirmSound = null;
+        this.ambientPetals = [];
+        this.ambientStars = [];
+        this.menuBaseX = 1185;
+        this.menuStartY = 185;
+        this.menuStepY = 122;
+        this.menuWidth = 630;
+        this.menuHeight = 102;
     }
 
-	/**
-	 * 初期化を行う
-	 * @param {boolean} Visible - true:ON false:OFF
-	 */
-	async InitializeScreen(InitialScale){
-
-		// 画面を作成する
-		this.ScreenContainer = new PIXI.Container();
-
-
-		this.App.stage.addChild(this.ScreenContainer); // メインステージに追加
-
-		// 画像の読み込みを行う
-		await this.LoadTitleScreenAssetsForPixi();
-
-		// 画像を作成
-		const TitleBgTexture = PIXI.Texture.from("titleImageBg");
-		this.TitleBackgroundImage = new PIXI.Sprite(TitleBgTexture);
-
-		// 画像のアンカーを設定
-      	this.TitleBackgroundImage.anchor.set(0);// 左上が座標
-      	this.TitleBackgroundImage.scale.set(InitialScale); // 初期スケールと画像サイズ調整
-
-		// 画像の位置を調整
-      	this.TitleBackgroundImage.x = 0; // 画面の一番左上に合わせる
-      	this.TitleBackgroundImage.y = 0;
-
-		// 画像を追加
-		this.ScreenContainer.addChild(this.TitleBackgroundImage);
-        this.NowSelectButton = ButtonID.Button1; // 初期はボタン1
-
-		// キャラ画像を選択
-		const TitleLogoTexture = PIXI.Texture.from("gameLogo");
-		this.TitleLogoImage = new PIXI.Sprite(TitleLogoTexture);
-		// 画像のアンカーを設定
-      	this.TitleLogoImage.anchor.set(0.5);
-      	this.TitleLogoImage.scale.set(InitialScale); // 初期スケールと画像サイズ調整
-		// 画像の位置を調整
-      	this.TitleLogoImage.x = this.TitleBackgroundImage.width / 10 + this.TitleLogoImage.width / 2; // 画面の一番左上に合わせる
-      	this.TitleLogoImage.y = this.TitleBackgroundImage.height/2;
-		// 画像を追加
-		this.ScreenContainer.addChild(this.TitleLogoImage);
-		
-		this.descriptionContainer = new PIXI.Container();
-
-		// 1. 背景パネルをGraphicsで描画
-		const baseDescWidth = 800;  // 背景の基準となる幅
-		const baseDescHeight = 120; // 背景の基準となる高さ
-		this.descriptionBackground = new PIXI.Graphics();
-		this.descriptionBackground.roundRect(0, 0, baseDescWidth, baseDescHeight, 15); // x, y, width, height, cornerRadius
-		this.descriptionBackground.fill({ color: 0xffffff, alpha: 0.85 }); // 半透明の白で塗りつぶし
-		this.descriptionBackground.stroke({ width: 4, color: 0x333333, alpha: 0.9 });      // 枠線
-		this.descriptionContainer.addChild(this.descriptionBackground);
-
-		// 2. テキストを作成
-		const descriptionStyle = new PIXI.TextStyle({
-			fontFamily: 'DotGothic16',
-			fontSize: 32,
-			fill: '#000000', // テキストの色を黒に変更
-			wordWrap: true,
-			// 折り返し幅は、背景の幅から左右の余白を引いたサイズに
-			wordWrapWidth: baseDescWidth - 40, 
-			lineHeight: 40,
-			align: 'left', // 左揃え
-		});
-		this.descriptionText = new PIXI.Text('ボタンにカーソルを合わせると説明が表示されます。', descriptionStyle);
-		this.descriptionText.anchor.set(0.5); // テキスト自体のアンカーは中央
-		// テキストを背景パネルの中央に配置
-		this.descriptionText.x = baseDescWidth / 2;
-		this.descriptionText.y = baseDescHeight / 2;
-		this.descriptionContainer.addChild(this.descriptionText);
-
-		// 3. 画面に説明文コンテナを追加
-		this.ScreenContainer.addChild(this.descriptionContainer);
-
-		for (let i = 0; i < ButtonConfigs.length; i++) {
-			let baseConfig  = ButtonConfigs[i];
-			// 幅を更新する(現在の大きさに合わせてサイズを変更して入れる) // デフォは1920*1080想定で設計
-			// 幅を新しく設定
-			baseConfig.width = this.TitleBackgroundImage.texture.orig.width * 0.27;
-			baseConfig.height = ((this.TitleBackgroundImage.texture.orig.height * 0.7) / ButtonConfigs.length) - (this.TitleBackgroundImage.texture.orig.height * 0.05);
-			// app.rendererを渡してボタンを非同期で生成
-			const button = await CustomButton.create(this.App.renderer, baseConfig);
-			button.x = 0;
-			// Y座標：初期位置を基準に、画面全体のスケールに合わせて調整
-			button.y = 0;
-
-			button.pivot.set(button.width / 2, button.height / 2); // 中央を基点にする
-			this.ScreenContainer.addChild(button);
-			this.buttons.push(button);
-		}
-		this.updateButtonSelection(); // ボタンの初期位置を設定
-
-
-
-		super.SetScreenVisible(false); // 初期は非表示
-	}
-	
-		/**
-	   * リサイズ処理を行う
-	   * @param {PIXI.Application} App - メインPixiインスタンス
-		 * @param {number} CurrentOverallScale 現在のメイン画面倍率
-	   */
-		ResizeScreen(App, CurrentOverallScale){
-			if (!this.ScreenContainer) return;
-			let BaseTextureWidth = this.TitleBackgroundImage.texture.orig.width;
-			let BaseTextureHeight = this.TitleBackgroundImage.texture.orig.height;
-			const DisplaySizeWidth = this.App.screen.width;
-			const DisplaySizeheight = this.App.screen.height;
-			const newTitleSize = this.CalculateAspectRatioFit(BaseTextureWidth, BaseTextureHeight, DisplaySizeWidth, DisplaySizeheight);
-			this.TitleBackgroundImage.width = newTitleSize.width;
-			this.TitleBackgroundImage.height = newTitleSize.height;	
-			// 一番左上を合わせる
-			const ScreenStartPointWidth = (App.screen.width  - this.TitleBackgroundImage.width)  /2;
-			const ScreenStartPointheight = (App.screen.height - this.TitleBackgroundImage.height) / 2;
-			this.TitleBackgroundImage.x = ScreenStartPointWidth;
-			this.TitleBackgroundImage.y = ScreenStartPointheight;
-
-			// ここからはAppのサイズは当てにならないので，バックグラウンドの画像で判断を付ける(バックグラウンドが実質画面サイズ)
-			const NowImageSizeWidth = this.TitleBackgroundImage.width;
-			const NowImageSizeHeight = this.TitleBackgroundImage.height;
-			const NowStartPointX = this.TitleBackgroundImage.x;
-			const NowStartPointY = this.TitleBackgroundImage.y;
-
-			// キャラ画像を合わせる
-			BaseTextureWidth = this.TitleLogoImage.texture.orig.width;
-			BaseTextureHeight = this.TitleLogoImage.texture.orig.height;
-
-			this.TitleLogoImage.width = BaseTextureWidth * CurrentOverallScale;
-			this.TitleLogoImage.height = BaseTextureHeight * CurrentOverallScale;
-
-			this.TitleLogoImage.x = NowStartPointX + (NowImageSizeWidth / 10 + this.TitleLogoImage.width / 2);
-			this.TitleLogoImage.y = NowStartPointY + (NowImageSizeHeight * 0.1 + this.TitleLogoImage.height / 2);
-
-			
-			const StartButtonY = NowImageSizeHeight * 0.1;
-			const ButtonDuringPoint = NowImageSizeHeight * 0.05;
-
-			// 登録されているボタンのリサイズを行う
-			this.buttons.forEach((button, i) => {
-				// 1. 各ボタンのリサイズ関数を呼び出す
-				button.resizeButton(App, CurrentOverallScale);
-
-				// 2. ボタンの位置を再計算する
-				button.x = ScreenStartPointWidth + NowImageSizeWidth - ((NowImageSizeWidth / 10 ) + button.width/2);
-				button.y = ScreenStartPointheight + StartButtonY + (i* (button.height + ButtonDuringPoint));
-			});
-
-			if (this.descriptionContainer) {
-				// --- 基準サイズを定義 ---
-				const baseFontSize = 32;
-				const basePadding = 20; // テキストの左右の余白
-
-				// --- スケールを適用した新しいサイズを計算 ---
-				// 幅は1/3から，ボタンのお尻まで
-				// 高さはボタンの二倍
-				const newWidth = (((this.buttons[1].x) + this.buttons[1].width/2)- NowImageSizeWidth / 3) - NowStartPointX;
-				const newHeight = this.buttons[1].height * 1;
-				const newFontSize = baseFontSize * CurrentOverallScale;
-				const newPadding = basePadding * CurrentOverallScale;
-
-				// 1. 背景パネルを再描画
-				this.descriptionBackground.clear(); // 以前の描画をクリア
-				this.descriptionBackground.roundRect(0, 0, newWidth, newHeight, 15 * CurrentOverallScale);
-				this.descriptionBackground.fill({ color: 0xffffff, alpha: 0.85 });
-				this.descriptionBackground.stroke({ width: 4 * CurrentOverallScale, color: 0x333333, alpha: 0.9 });
-
-				// 2. テキストスタイルを更新
-				this.descriptionText.style.fontSize = newFontSize;
-				this.descriptionText.style.lineHeight = newFontSize * 1.25;
-				this.descriptionText.style.wordWrapWidth = newWidth - (newPadding * 2);
-				
-				// 3. テキストを再中央化
-				this.descriptionText.x = newWidth / 2;
-				this.descriptionText.y = newHeight / 2;
-
-				// 4. コンテナ全体の位置を調整（例：画面下部中央）
-				const screenCenterX = NowImageSizeWidth / 3;
-				const bottomMargin = NowImageSizeHeight * 0.05; // 画面下から5%の位置
-				this.descriptionContainer.x = NowStartPointX + screenCenterX;
-				this.descriptionContainer.y = NowStartPointY + NowImageSizeHeight - newHeight - bottomMargin;
-			}
-		}
-	
-		/**
-	   * 画面の開始を行う
-	   * @param {boolean} Visible - true:ON false:OFF
-	   */
-	  StartScreen(){
-			super.StartScreen();
-	  }
-		
-		/**
-	   * 画面の開始を行う
-	   * @param {boolean} Visible - true:ON false:OFF
-	   */
-	  EndScreen(){
-		super.EndScreen();
-	  }
-
     /**
-     * 画像を読み込み、PixiJSテクスチャを準備する関数
+     * 初期化を行う
      */
-	async LoadTitleScreenAssetsForPixi() {
-        const TitleFrameKeysToLoad = TitleScreenImages.filter(key => ImageAssetPaths[key]);
-        const AssetsToLoadForPixi = TitleFrameKeysToLoad.map(key => ({ alias: key, src: ImageAssetPaths[key] }));
-        if (AssetsToLoadForPixi.length > 0) {
-            await PIXI.Assets.load(AssetsToLoadForPixi);
+    async InitializeScreen(InitialScale) {
+        this.NowScale = InitialScale;
+        await Promise.all([
+            preloadUiVisualAssets(),
+            preloadVisualAssets(),
+        ]);
 
-            TitleFrameKeysToLoad.forEach(key => {
-            const texture = PIXI.Texture.from(key);
-            this.TitleTextures.push(texture);
+        this._confirmSound = loadSystemSe(MusicOrVoicePaths.system45);
+
+        this.ScreenContainer = new PIXI.Container();
+        this.App.stage.addChild(this.ScreenContainer);
+
+        this.LetterboxBg = new PIXI.Graphics();
+        this.ScreenContainer.addChild(this.LetterboxBg);
+
+        this.RootContainer = new PIXI.Container();
+        this.ScreenContainer.addChild(this.RootContainer);
+
+        // --- 背景レイヤー ---
+        this.TitleBackgroundImage = new PIXI.Sprite(getUiVisualTexture('ui_title_bg'));
+        this.TitleBackgroundImage.anchor.set(0);
+        this.TitleBackgroundImage.width = BASE_W;
+        this.TitleBackgroundImage.height = BASE_H;
+        this.RootContainer.addChild(this.TitleBackgroundImage);
+
+        // 紅月オーラフレア（脈動）
+        this.MoonFlare = new PIXI.Sprite(getVisualTexture('fx_flare'));
+        this.MoonFlare.anchor.set(0.5);
+        this.MoonFlare.x = 560;
+        this.MoonFlare.y = 410;
+        this.MoonFlare.width = 640;
+        this.MoonFlare.height = 640;
+        this.MoonFlare.tint = 0xff4466;
+        this.MoonFlare.alpha = 0.24;
+        this.MoonFlare.blendMode = ADD_BLEND;
+        this.RootContainer.addChild(this.MoonFlare);
+
+        // ロゴ背後の二重回転魔法陣
+        this.HeroCircleOuter = new PIXI.Sprite(getVisualTexture('magic_circle_boss'));
+        this.HeroCircleOuter.anchor.set(0.5);
+        this.HeroCircleOuter.x = 560;
+        this.HeroCircleOuter.y = 390;
+        this.HeroCircleOuter.width = 620;
+        this.HeroCircleOuter.height = 620;
+        this.HeroCircleOuter.tint = 0xff6677;
+        this.HeroCircleOuter.alpha = 0.28;
+        this.HeroCircleOuter.blendMode = ADD_BLEND;
+        this.RootContainer.addChild(this.HeroCircleOuter);
+
+        this.HeroCircleInner = new PIXI.Sprite(getVisualTexture('magic_circle_spell'));
+        this.HeroCircleInner.anchor.set(0.5);
+        this.HeroCircleInner.x = 560;
+        this.HeroCircleInner.y = 390;
+        this.HeroCircleInner.width = 450;
+        this.HeroCircleInner.height = 450;
+        this.HeroCircleInner.tint = 0xffd884;
+        this.HeroCircleInner.alpha = 0.22;
+        this.HeroCircleInner.blendMode = ADD_BLEND;
+        this.RootContainer.addChild(this.HeroCircleInner);
+
+        // 浮遊する星屑・桜花びら
+        this._buildAmbientParticles();
+
+        // --- 左側：タイトルロゴ＆世界観タグライン ---
+        this._buildLeftHeroArea();
+
+        // --- 右側：和風漆塗メニューリスト ---
+        this._buildMenuList();
+
+        // --- 下部：説明バナー＆操作ガイド ---
+        this._buildDescriptionBanner();
+
+        // --- 未実装項目通知トースト ---
+        this._buildToastBanner();
+
+        this.updateButtonSelection();
+        this.ResizeScreen(this.App, InitialScale);
+        super.SetScreenVisible(false);
+    }
+
+    _buildAmbientParticles() {
+        const starTex = getVisualTexture('bg_star');
+        this.ambientStars = [];
+        for (let i = 0; i < 16; i++) {
+            const sp = new PIXI.Sprite(starTex);
+            sp.anchor.set(0.5);
+            const size = 12 + ((i * 11) % 16);
+            sp.width = size;
+            sp.height = size;
+            sp.x = ((i * 211 + 120) % BASE_W);
+            sp.y = ((i * 179 + 90) % BASE_H);
+            sp.tint = (i % 3 === 0) ? 0xffd884 : (i % 2 === 0 ? 0xff99aa : 0xddeeff);
+            sp.blendMode = ADD_BLEND;
+            const baseAlpha = 0.22 + (i % 4) * 0.08;
+            sp.alpha = baseAlpha;
+            this.RootContainer.addChild(sp);
+            this.ambientStars.push({
+                sprite: sp,
+                speedY: 16 + (i % 5) * 7,
+                driftX: ((i % 2 === 0) ? 1 : -1) * (5 + (i % 4) * 3),
+                phase: i * 0.85,
+                baseAlpha,
             });
         }
-	}
-	
-		/**
-	   * ポーリングにて行う各画面の処理を行う
-	   * @param {number} DeltaTime - 前回からの変異時間
-	   * @param {instance} InputCurrentState - 入力情報
-	   * 
-	   */
-	  EventPoll(DeltaTime, InputCurrentState){
-		super.EventPoll(DeltaTime, InputCurrentState);
-		 if (this.InputCooldown > 0) {
+
+        this.ambientPetals = createAmbientPetals(this.RootContainer, 26, BASE_W, BASE_H, 'ui_sakura_petal');
+    }
+
+    _buildLeftHeroArea() {
+        this.LogoHeroContainer = new PIXI.Container();
+        this.LogoHeroContainer.x = 560;
+        this.LogoHeroContainer.y = 390;
+        this.RootContainer.addChild(this.LogoHeroContainer);
+
+        this.LogoImage = new PIXI.Sprite(getUiVisualTexture('ui_title_logo'));
+        this.LogoImage.anchor.set(0.5);
+        this.LogoImage.width = 920;
+        this.LogoImage.height = 320;
+        this.LogoHeroContainer.addChild(this.LogoImage);
+
+        // 金飾アクセントライン＆サブコピー
+        const ruleG = new PIXI.Graphics();
+        strokeLine(ruleG, 150, 576, 970, 576, 2, 0xe6c37a, 0.7);
+        this.RootContainer.addChild(ruleG);
+
+        const taglineText = new PIXI.Text('紅月の頂へ至る、七夜の幻想弾幕昇階', new PIXI.TextStyle({
+            fontFamily: "'Noto Serif JP', 'Yu Mincho', serif",
+            fontSize: 30,
+            letterSpacing: 4,
+            fill: '#fff4de',
+            ...makeStrokeOpt('#16061a', 4),
+        }));
+        taglineText.anchor.set(0.5);
+        taglineText.x = 560;
+        taglineText.y = 620;
+        this.RootContainer.addChild(taglineText);
+
+        // プレイアブル版バッジ
+        const editionBadge = new PIXI.Graphics();
+        drawRoundedPanel(editionBadge, 420, 666, 280, 44, 22, 0x26091e, 0.88, 1.5, 0xffd884, 0.85);
+        this.RootContainer.addChild(editionBadge);
+
+        const editionText = new PIXI.Text('PLAYABLE EDITION', new PIXI.TextStyle({
+            fontFamily: "'DotGothic16', 'Yu Gothic UI', sans-serif",
+            fontSize: 20,
+            letterSpacing: 3,
+            fill: '#ffd884',
+            ...makeStrokeOpt('#12040a', 3),
+        }));
+        editionText.anchor.set(0.5);
+        editionText.x = 560;
+        editionText.y = 688;
+        this.RootContainer.addChild(editionText);
+    }
+
+    _buildMenuList() {
+        this.MenuContainer = new PIXI.Container();
+        this.RootContainer.addChild(this.MenuContainer);
+
+        this.buttons = [];
+        TITLE_MENU_ITEMS.forEach((item, index) => {
+            const btnContainer = new PIXI.Container();
+            const baseY = this.menuStartY + index * this.menuStepY;
+            btnContainer.x = this.menuBaseX;
+            btnContainer.y = baseY;
+            btnContainer.id = item.id;
+            btnContainer._meta = item;
+            btnContainer._targetX = this.menuBaseX;
+
+            const bg = new PIXI.Graphics();
+            const bar = new PIXI.Graphics();
+            btnContainer.addChild(bg);
+            btnContainer.addChild(bar);
+
+            const titleText = new PIXI.Text(item.label, new PIXI.TextStyle({
+                fontFamily: "'Noto Serif JP', 'Yu Mincho', serif",
+                fontSize: 38,
+                fontWeight: 'bold',
+                letterSpacing: 2,
+                fill: '#fff4de',
+                ...makeStrokeOpt('#12061a', 4),
+            }));
+            titleText.anchor.set(0, 0.5);
+            titleText.x = 42;
+            titleText.y = 40;
+            btnContainer.addChild(titleText);
+
+            const subText = new PIXI.Text(`― ${item.jpSub} ―`, new PIXI.TextStyle({
+                fontFamily: "'DotGothic16', 'Yu Gothic UI', sans-serif",
+                fontSize: 20,
+                fill: '#d9c5a0',
+                ...makeStrokeOpt('#12061a', 3),
+            }));
+            subText.anchor.set(0, 0.5);
+            subText.x = 44;
+            subText.y = 77;
+            btnContainer.addChild(subText);
+
+            if (!item.ready) {
+                const statusPill = new PIXI.Graphics();
+                drawRoundedPanel(statusPill, this.menuWidth - 142, 31, 114, 38, 10, 0x26152c, 0.9, 1.5, 0x8b6e99, 0.75);
+                btnContainer.addChild(statusPill);
+
+                const statusText = new PIXI.Text('準備中', new PIXI.TextStyle({
+                    fontFamily: "'DotGothic16', 'Yu Gothic UI', sans-serif",
+                    fontSize: 20,
+                    fill: '#ccb8d9',
+                    ...makeStrokeOpt('#12061a', 2),
+                }));
+                statusText.anchor.set(0.5);
+                statusText.x = this.menuWidth - 85;
+                statusText.y = 50;
+                btnContainer.addChild(statusText);
+            } else {
+                const startPill = new PIXI.Graphics();
+                drawRoundedPanel(startPill, this.menuWidth - 142, 31, 114, 38, 10, 0x6b1424, 0.95, 1.5, 0xffd884, 0.9);
+                btnContainer.addChild(startPill);
+
+                const startText = new PIXI.Text('出撃', new PIXI.TextStyle({
+                    fontFamily: "'DotGothic16', 'Yu Gothic UI', sans-serif",
+                    fontSize: 22,
+                    fontWeight: 'bold',
+                    fill: '#ffd884',
+                    ...makeStrokeOpt('#1a040a', 3),
+                }));
+                startText.anchor.set(0.5);
+                startText.x = this.menuWidth - 85;
+                startText.y = 50;
+                btnContainer.addChild(startText);
+            }
+
+            btnContainer.setSelected = (selected) => {
+                btnContainer._isSelected = selected;
+                btnContainer._targetX = selected ? this.menuBaseX - 22 : this.menuBaseX;
+
+                if (selected) {
+                    const accent = item.ready ? 0xe84d3d : 0xc9a96e;
+                    drawOrnateLacquerCard(btnContainer._bg, 0, 0, this.menuWidth, this.menuHeight, 14, accent, 0x28112b, 0.96, 0xffd884);
+                    btnContainer._bar.clear();
+                    fillRect(btnContainer._bar, 14, 16, 8, this.menuHeight - 32, item.ready ? 0xff6666 : 0xffd884, 1);
+                    titleText.style.fill = '#ffd884';
+                    subText.style.fill = '#fff4de';
+                    btnContainer.alpha = 1.0;
+                } else {
+                    drawRoundedPanel(btnContainer._bg, 0, 0, this.menuWidth, this.menuHeight, 14, 0x130a1c, 0.84, 1.5, 0x6f5580, 0.55);
+                    btnContainer._bar.clear();
+                    fillRect(btnContainer._bar, 14, 22, 5, this.menuHeight - 44, item.ready ? 0xc9382e : 0x5c446b, 0.65);
+                    titleText.style.fill = item.ready ? '#fff4de' : '#bfb3cc';
+                    subText.style.fill = '#9a8ba8';
+                    btnContainer.alpha = item.ready ? 0.94 : 0.82;
+                }
+            };
+
+            btnContainer.triggerClick = () => {
+                playSystemSe(this._confirmSound, 0.6);
+            };
+
+            btnContainer._bg = bg;
+            btnContainer._bar = bar;
+
+            makeInteractive(btnContainer);
+            btnContainer.on('pointerover', () => {
+                if (this.selectedButtonIndex !== index) {
+                    this.selectedButtonIndex = index;
+                    this.updateButtonSelection();
+                }
+            });
+            btnContainer.on('pointerdown', () => {
+                this.selectedButtonIndex = index;
+                this.updateButtonSelection();
+                this._mouseConfirmed = true;
+            });
+
+            this.MenuContainer.addChild(btnContainer);
+            this.buttons.push(btnContainer);
+        });
+
+        // スピリットカーソル
+        this.MenuCursor = new PIXI.Sprite(getUiVisualTexture('ui_spirit_cursor'));
+        this.MenuCursor.anchor.set(0.5);
+        this.MenuCursor.width = 58;
+        this.MenuCursor.height = 58;
+        this.MenuCursor.x = this.menuBaseX - 54;
+        this.MenuCursor.y = this.menuStartY + this.menuHeight * 0.5;
+        this.MenuContainer.addChild(this.MenuCursor);
+    }
+
+    _buildDescriptionBanner() {
+        this.descriptionContainer = new PIXI.Container();
+        this.RootContainer.addChild(this.descriptionContainer);
+
+        this.descriptionBackground = new PIXI.Graphics();
+        drawOrnateLacquerCard(this.descriptionBackground, 70, 868, BASE_W - 140, 126, 16, 0xc9283e, 0x140a1d, 0.93, 0xe6c37a);
+        this.descriptionContainer.addChild(this.descriptionBackground);
+
+        this.descriptionText = new PIXI.Text('', new PIXI.TextStyle({
+            fontFamily: "'DotGothic16', 'Yu Gothic UI', sans-serif",
+            fontSize: 30,
+            fill: '#fff4de',
+            wordWrap: true,
+            wordWrapWidth: 1120,
+            ...makeStrokeOpt('#100516', 3),
+        }));
+        this.descriptionText.anchor.set(0, 0.5);
+        this.descriptionText.x = 115;
+        this.descriptionText.y = 931;
+        this.descriptionContainer.addChild(this.descriptionText);
+
+        const guideText = new PIXI.Text('[↑/↓ / W/S] 選択   [Enter / Z / Space / Click] 決定', new PIXI.TextStyle({
+            fontFamily: "'DotGothic16', 'Yu Gothic UI', sans-serif",
+            fontSize: 22,
+            fill: '#e6c37a',
+            align: 'right',
+            ...makeStrokeOpt('#100516', 3),
+        }));
+        guideText.anchor.set(1, 0.5);
+        guideText.x = BASE_W - 115;
+        guideText.y = 931;
+        this.descriptionContainer.addChild(guideText);
+    }
+
+    _buildToastBanner() {
+        this.ToastContainer = new PIXI.Container();
+        this.ToastContainer.x = BASE_W * 0.5;
+        this.ToastContainer.y = 815;
+        this.ToastContainer.alpha = 0;
+        this.ToastContainer.visible = false;
+        this.RootContainer.addChild(this.ToastContainer);
+
+        const toastBg = new PIXI.Graphics();
+        drawRoundedPanel(toastBg, -430, -28, 860, 56, 14, 0x2f0c1d, 0.96, 2, 0xffd884, 0.92);
+        this.ToastContainer.addChild(toastBg);
+
+        this.ToastText = new PIXI.Text('このモードは現在準備中です — Game Start から本編をお楽しみください', new PIXI.TextStyle({
+            fontFamily: "'DotGothic16', 'Yu Gothic UI', sans-serif",
+            fontSize: 24,
+            fill: '#ffd884',
+            align: 'center',
+            ...makeStrokeOpt('#12040a', 3),
+        }));
+        this.ToastText.anchor.set(0.5);
+        this.ToastContainer.addChild(this.ToastText);
+    }
+
+    _showComingSoonToast() {
+        if (!this.ToastContainer) return;
+        this._toastTimer = 2.2;
+        this.ToastContainer.visible = true;
+        this.ToastContainer.alpha = 1.0;
+    }
+
+    /**
+     * リサイズ処理を行う
+     */
+    ResizeScreen(App, CurrentOverallScale) {
+        if (!this.ScreenContainer) return;
+        this.NowScale = CurrentOverallScale;
+        fitLogicalRoot(this, this.LetterboxBg, this.RootContainer, App, BASE_W, BASE_H, 0x060410);
+    }
+
+    /**
+     * 画面の開始を行う
+     */
+    StartScreen() {
+        this._mouseConfirmed = false;
+        this._toastTimer = 0;
+        if (this.ToastContainer) {
+            this.ToastContainer.visible = false;
+            this.ToastContainer.alpha = 0;
+        }
+        this.InputCooldown = 0.2;
+        this.updateButtonSelection();
+        super.StartScreen();
+    }
+
+    EndScreen() {
+        this._mouseConfirmed = false;
+        super.EndScreen();
+    }
+
+    async LoadTitleScreenAssetsForPixi() {
+        await preloadUiVisualAssets();
+    }
+
+    /**
+     * ポーリング処理
+     */
+    EventPoll(DeltaTime, InputCurrentState) {
+        super.EventPoll(DeltaTime, InputCurrentState);
+
+        const dt = Math.min(DeltaTime || 0.016, 0.05);
+        this._elapsed += dt;
+
+        // アニメーション更新
+        if (this.HeroCircleOuter) this.HeroCircleOuter.rotation += 0.16 * dt;
+        if (this.HeroCircleInner) this.HeroCircleInner.rotation -= 0.24 * dt;
+        if (this.MoonFlare) {
+            const pulse = 1.0 + 0.06 * Math.sin(this._elapsed * 1.9);
+            this.MoonFlare.width = 640 * pulse;
+            this.MoonFlare.height = 640 * pulse;
+            this.MoonFlare.alpha = 0.21 + 0.06 * Math.sin(this._elapsed * 1.9);
+        }
+        if (this.LogoHeroContainer) {
+            this.LogoHeroContainer.y = 390 + Math.sin(this._elapsed * 1.8) * 6;
+        }
+        if (this.MenuCursor) {
+            const targetY = this.menuStartY + this.selectedButtonIndex * this.menuStepY + this.menuHeight * 0.5;
+            this.MenuCursor.y += (targetY - this.MenuCursor.y) * Math.min(1, 16 * dt);
+            this.MenuCursor.x = (this.menuBaseX - 58) + Math.sin(this._elapsed * 5.0) * 5;
+            this.MenuCursor.rotation = Math.sin(this._elapsed * 2.5) * 0.18;
+        }
+        for (const btn of this.buttons) {
+            btn.x += (btn._targetX - btn.x) * Math.min(1, 14 * dt);
+        }
+        for (const s of this.ambientStars) {
+            s.sprite.y -= s.speedY * dt;
+            s.sprite.x += s.driftX * dt;
+            s.sprite.alpha = s.baseAlpha * (0.65 + 0.35 * Math.sin(this._elapsed * 2.6 + s.phase));
+            if (s.sprite.y < -20) s.sprite.y = BASE_H + 20;
+            if (s.sprite.x < -20) s.sprite.x = BASE_W + 20;
+            if (s.sprite.x > BASE_W + 20) s.sprite.x = -20;
+        }
+        updateAmbientPetals(this.ambientPetals, dt, this._elapsed, BASE_W, BASE_H);
+
+        if (this._toastTimer > 0) {
+            this._toastTimer -= dt;
+            if (this._toastTimer <= 0) {
+                this.ToastContainer.visible = false;
+                this.ToastContainer.alpha = 0;
+            } else if (this._toastTimer < 0.45) {
+                this.ToastContainer.alpha = Math.max(0, this._toastTimer / 0.45);
+            }
+        }
+
+        if (this.InputCooldown > 0) {
             this.InputCooldown -= DeltaTime;
         }
 
-		// Keyの入力が何かあったかを判断する
-        if (!InputCurrentState || this.InputCooldown > 0) {
+        const mouseTriggered = this._mouseConfirmed;
+        this._mouseConfirmed = false;
+
+        if ((!InputCurrentState && !mouseTriggered) || this.InputCooldown > 0) {
             return this.ScreenState;
         }
 
-		let NextScreen = this.ScreenState; // 次のスクリーン情報
         let selectionChanged = false;
-        let confirmed = false;
+        let confirmed = mouseTriggered;
+        let NextScreen = this.ScreenState;
 
-        // ▼▼▼【ここから変更】ゲームパッド優先ロジック ▼▼▼
-
-        // 1. ゲームパッドの入力を優先してチェック
-        if (InputCurrentState.gamepad) {
-            const pad = InputCurrentState.gamepad;
-
-            // --- 十字キーまたは左スティックの上下 ---
-            if (pad.dpad.up) {
-                this.selectedButtonIndex--;
-                if (this.selectedButtonIndex < 0) {
-                    this.selectedButtonIndex = this.buttons.length - 1;
+        if (!confirmed && InputCurrentState) {
+            if (InputCurrentState.gamepad) {
+                const pad = InputCurrentState.gamepad;
+                if (pad.dpad.up) {
+                    this.selectedButtonIndex = (this.selectedButtonIndex - 1 + this.buttons.length) % this.buttons.length;
+                    selectionChanged = true;
+                } else if (pad.dpad.down) {
+                    this.selectedButtonIndex = (this.selectedButtonIndex + 1) % this.buttons.length;
+                    selectionChanged = true;
                 }
-                selectionChanged = true;
-            } else if (pad.dpad.down) {
-                this.selectedButtonIndex++;
-                if (this.selectedButtonIndex >= this.buttons.length) {
-                    this.selectedButtonIndex = 0;
+                if (pad.confirm) {
+                    confirmed = true;
                 }
-                selectionChanged = true;
-            }
-
-            // --- 決定ボタン (Aボタンなど) ---
-            if (pad.confirm) {
-                confirmed = true;
-            }
-        }
-        // 2. ゲームパッドの入力がなければ、キーボードをチェック
-        else {
-            // --- 上矢印キー ---
-            if (InputCurrentState.keys.has('ArrowUp')) {
-                this.selectedButtonIndex--;
-                if (this.selectedButtonIndex < 0) {
-                    this.selectedButtonIndex = this.buttons.length - 1;
+            } else {
+                const keys = InputCurrentState.keys;
+                if (keys.has('ArrowUp') || keys.has('KeyW')) {
+                    this.selectedButtonIndex = (this.selectedButtonIndex - 1 + this.buttons.length) % this.buttons.length;
+                    selectionChanged = true;
+                } else if (keys.has('ArrowDown') || keys.has('KeyS')) {
+                    this.selectedButtonIndex = (this.selectedButtonIndex + 1) % this.buttons.length;
+                    selectionChanged = true;
+                } else if (keys.has('Enter') || keys.has('KeyZ') || keys.has('Space')) {
+                    confirmed = true;
                 }
-                selectionChanged = true;
-            }
-            // --- 下矢印キー ---
-            else if (InputCurrentState.keys.has('ArrowDown')) {
-                this.selectedButtonIndex++;
-                if (this.selectedButtonIndex >= this.buttons.length) {
-                    this.selectedButtonIndex = 0;
-                }
-                selectionChanged = true;
-            }
-            // --- エンターキー ---
-            else if (InputCurrentState.keys.has('Enter')) {
-                confirmed = true;
             }
         }
 
-        // --- 入力後の処理を共通化 ---
-
-        // 選択が変更された場合
         if (selectionChanged) {
-            this.updateButtonSelection(); // 見た目を更新
-            this.InputCooldown = this.COOLDOWN_TIME; // キーリピートによる高速移動を防ぐ
-        }
-        // 決定が押された場合
-        else if (confirmed) {
+            this.updateButtonSelection();
+            this.InputCooldown = this.COOLDOWN_TIME;
+        } else if (confirmed) {
             const selectedButton = this.buttons[this.selectedButtonIndex];
             if (selectedButton) {
-                selectedButton.triggerClick(); // クリックを発火
-                this.InputCooldown = this.COOLDOWN_TIME; // 決定後、少し待つ
-
-				// 押されたボタンに対して遷移先を決定する
-				switch(selectedButton.id){
-					case "game_start":
-						NextScreen = SCREEN_STATE.DIFFICULTY_SELECT;
-						break; 
-				}
+                selectedButton.triggerClick();
+                this.InputCooldown = this.COOLDOWN_TIME;
+                if (selectedButton.id === 'game_start') {
+                    NextScreen = SCREEN_STATE.DIFFICULTY_SELECT;
+                } else {
+                    this._showComingSoonToast();
+                }
             }
         }
-		
-		// Keyの入力が何かあったかを判断する
-        return NextScreen;
-	  }
-	
-	
-	  Sound(){
-	
-	  }
 
-	  /**
-     * ボタンの選択状態と説明文を更新するヘルパー関数
+        return NextScreen;
+    }
+
+    Sound() {}
+
+    /**
+     * ボタンの選択状態と説明文を更新する
      */
     updateButtonSelection() {
         if (!this.buttons || this.buttons.length === 0) return;
 
         this.buttons.forEach((button, index) => {
-            // 現在のインデックスと一致するかどうかで選択状態を設定
             const isSelected = (index === this.selectedButtonIndex);
             button.setSelected(isSelected);
         });
 
-        // 選択中のボタンの説明文を表示
         const selectedButton = this.buttons[this.selectedButtonIndex];
-        if (selectedButton) {
+        if (selectedButton && this.descriptionText) {
             this.descriptionText.text = ButtonDescriptions[selectedButton.id] || '';
         }
     }

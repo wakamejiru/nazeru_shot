@@ -1,694 +1,806 @@
-import { CustomButton } from "../Buttons/ButtonBase.js";
-import { ImageAssetPaths } from '../game_status.js'; 
-import { BaseScreen, FRAME_DURATION, SCREEN_STATE } from './BaseScreen.js';
-// タイトル画面
+import {
+    ImageAssetPaths,
+    MusicOrVoicePaths,
+    CharacterTypeEnum,
+    character_info_list,
+    MainBulletEnum,
+    main_bulled_info_list,
+    SubBulletEnum,
+    sub_bulled_info_list,
+} from '../game_status.js';
+import {
+    BaseScreen,
+    SCREEN_STATE,
+    MapIndex,
+    DifficultyLevel,
+    ChangeCharaIndex,
+} from './BaseScreen.js';
+import { STAGE_METADATA } from '../MapVisualAssets.js';
+import { ADD_BLEND, preloadVisualAssets, getVisualTexture } from '../VisualAssets.js';
+import {
+    CHARA_METADATA,
+    DIFFICULTY_METADATA,
+    preloadUiVisualAssets,
+    getUiVisualTexture,
+    isPixiV8,
+    makeStrokeOpt,
+    fillRect,
+    drawRoundedPanel,
+    drawOrnateLacquerCard,
+    strokeLine,
+    makeInteractive,
+    createAmbientPetals,
+    updateAmbientPetals,
+    loadSystemSe,
+    playSystemSe,
+    fitLogicalRoot,
+} from '../UiVisualAssets.js';
 
-// このページにボタンは不必要
-
-// 項目は4つ
-const ButtonID = Object.freeze({
-    
-});
+const BASE_W = 1920;
+const BASE_H = 1080;
 
 const CharaImagePath = Object.freeze({
-    CharaSelect1: "CharaSelect1",
-    CharaSelect2: "CharaSelect2",
-    CharaSelect3: "CharaSelect3",
-    CharaSelect4: "CharaSelect4",
-    CharaSelect5: "CharaSelect5",
+    CharaSelect1: 'CharaSelect1',
+    CharaSelect2: 'CharaSelect2',
+    CharaSelect3: 'CharaSelect3',
+    CharaSelect4: 'CharaSelect4',
+    CharaSelect5: 'CharaSelect5',
 });
-
-// --- ボタンの設定 ---
-const ButtonConfigs = [
-    {
-	}
-];
-
 
 export const ScreenImages = [
-  "CharaBgScreen",
-  "InfomationBgScreen1",
-  "InfomationBgScreen2",
-  "ArrowImageDown",
-  "ArrowImageUp",
-  ...Object.values(CharaImagePath) // ←これでキャラ画像を読み込む
+    'CharaBgScreen',
+    'InfomationBgScreen1',
+    'InfomationBgScreen2',
+    'ArrowImageDown',
+    'ArrowImageUp',
+    ...Object.values(CharaImagePath),
 ];
 
-
-// バレットのインフォメーションテキストを埋めていく
-const InfoFontSize = 34;
-// 通常テキスト用のスタイル
-const textStyle = new PIXI.TextStyle({
-	fontFamily: 'DotGothic16',
-	fontSize: InfoFontSize,
-	fill: '#000000', // 黒
-	align: 'center',
-	wordWrap: false,
-    wordWrapWidth: 1, 
-	align: 'left', 
-});
-
-// 3列×8行
 export const InfomationBulletTexts = Object.freeze({
-  RateOfFire: "発射速度",
-  BulletSpeed: "弾の速度",
-  MainBulleName1: "メインバレット1",
-  MainBulleName2: "メインバレット2"
+    RateOfFire: '発射速度',
+    BulletSpeed: '弾の速度',
+    MainBulleName1: 'メインバレット1',
+    MainBulleName2: 'メインバレット2',
 });
 
+function drawCircleMask(g, radius) {
+    g.clear();
+    if (typeof g.fill === 'function' && isPixiV8()) {
+        g.circle(0, 0, radius).fill({ color: 0xffffff, alpha: 1 });
+    } else {
+        g.beginFill(0xffffff, 1);
+        g.drawCircle(0, 0, radius);
+        g.endFill();
+    }
+}
 
-export class CharaSelectScreen extends BaseScreen{
-	/**
+export class CharaSelectScreen extends BaseScreen {
+    /**
      * コンストラクタ
      * @param {PIXI.Application} App - メインPixiインスタンス
      * @param {SCREEN_STATE} ScreenState - このインスタンスがどの画面を指すか
      */
-    constructor(App, ScreenState){
+    constructor(App, ScreenState) {
         super(App, ScreenState);
-		this.ScreenTextures = [];
-		this.ScreenBackgroundImage = null;
-		this.buttons = [];
-		this.scrollSpeed = 8; // スクロール速度
-		
-		// 現在選択されているボタンを記憶する
-		this.NowSelectButton = ButtonID.Button1; // 初期はボタン1
-		this.selectedCharaIndex = 0;
-        this.InputCooldown = 0;       // キー入力のクールダウンタイマー
-        this.COOLDOWN_TIME = 0.2;     // キー入力のクールダウン時間(秒)
-		this.CharaInfoContainer = null;
-		this.CharaInfoBgImg1 = null;
-		this.CharaInfoBgImg2 = null;
-		this.RotationCharaNow = false;
+        this.ScreenTextures = [];
+        this.ScreenBackgroundImage = null;
+        this.buttons = [];
+        this.scrollSpeed = 8;
+
+        this.selectedCharaIndex = 0;
+        this.InputCooldown = 0;
+        this.COOLDOWN_TIME = 0.2;
+        this.RotationCharaNow = false;
+
+        this._elapsed = 0;
+        this._mouseConfirmed = false;
+        this._mouseCancelled = false;
+        this._confirmSound = null;
+        this.ambientPetals = [];
+        this.medallions = [];
     }
 
-	/**
-	 * 初期化を行う
-	 * @param {boolean} Visible - true:ON false:OFF
-	 */
-	async InitializeScreen(InitialScale){
+    /**
+     * 初期化を行う
+     */
+    async InitializeScreen(InitialScale) {
+        this.NowScale = InitialScale;
+        await Promise.all([
+            preloadUiVisualAssets(),
+            preloadVisualAssets(),
+            this.LoadScreenAssetsForPixi(),
+        ]);
 
-		// 画面を作成する
-		this.ScreenContainer = new PIXI.Container();
+        this._confirmSound = loadSystemSe(MusicOrVoicePaths.system45);
 
+        this.ScreenContainer = new PIXI.Container();
+        this.App.stage.addChild(this.ScreenContainer);
 
-		this.App.stage.addChild(this.ScreenContainer); // メインステージに追加
+        this.LetterboxBg = new PIXI.Graphics();
+        this.ScreenContainer.addChild(this.LetterboxBg);
 
-		// 画像の読み込みを行う
-		await this.LoadScreenAssetsForPixi();
+        this.RootContainer = new PIXI.Container();
+        this.ScreenContainer.addChild(this.RootContainer);
 
-		// 画像を作成
-		const ScreenBgTexture = PIXI.Texture.from("CharaBgScreen");
-		this.ScreenBackgroundImage = new PIXI.Sprite(ScreenBgTexture);
-      	this.ScreenBackgroundImage.anchor.set(0);// 左上が座標
-      	this.ScreenBackgroundImage.scale.set(InitialScale); // 初期スケールと画像サイズ調整
-      	this.ScreenBackgroundImage.x = 0; // 画面の一番左上に合わせる
-      	this.ScreenBackgroundImage.y = 0;
-		this.ScreenContainer.addChild(this.ScreenBackgroundImage);
+        // --- 背景レイヤー ---
+        this.ScreenBackgroundImage = new PIXI.Sprite(getUiVisualTexture('ui_chara_bg'));
+        this.ScreenBackgroundImage.anchor.set(0);
+        this.ScreenBackgroundImage.width = BASE_W;
+        this.ScreenBackgroundImage.height = BASE_H;
+        this.RootContainer.addChild(this.ScreenBackgroundImage);
 
-		// キャラクターの情報表示用のコンテナを作成する
-		this.CharaInfoContainer1 = new PIXI.Container();
+        this.BgCircleOuter = new PIXI.Sprite(getVisualTexture('magic_circle_boss'));
+        this.BgCircleOuter.anchor.set(0.5);
+        this.BgCircleOuter.x = 1430;
+        this.BgCircleOuter.y = 540;
+        this.BgCircleOuter.width = 680;
+        this.BgCircleOuter.height = 680;
+        this.BgCircleOuter.tint = 0xe84d3d;
+        this.BgCircleOuter.alpha = 0.26;
+        this.BgCircleOuter.blendMode = ADD_BLEND;
+        this.RootContainer.addChild(this.BgCircleOuter);
 
-		const InfomationBgTexture1 = PIXI.Texture.from("InfomationBgScreen1");
-		this.CharaInfoBgImg1 = new PIXI.Sprite(InfomationBgTexture1);
-      	this.CharaInfoBgImg1.anchor.set(0);// 左上が座標
-      	this.CharaInfoBgImg1.scale.set(InitialScale); // 初期スケールと画像サイズ調整
-      	this.CharaInfoBgImg1.x = 0; // 画面の一番左上に合わせる
-      	this.CharaInfoBgImg1.y = 0;
-		this.CharaInfoContainer1.addChild(this.CharaInfoBgImg1);
+        this.BgCircleInner = new PIXI.Sprite(getVisualTexture('magic_circle_spell'));
+        this.BgCircleInner.anchor.set(0.5);
+        this.BgCircleInner.x = 1430;
+        this.BgCircleInner.y = 540;
+        this.BgCircleInner.width = 480;
+        this.BgCircleInner.height = 480;
+        this.BgCircleInner.tint = 0xffd884;
+        this.BgCircleInner.alpha = 0.2;
+        this.BgCircleInner.blendMode = ADD_BLEND;
+        this.RootContainer.addChild(this.BgCircleInner);
 
+        this.ambientPetals = createAmbientPetals(this.RootContainer, 18, BASE_W, BASE_H, 'ui_sakura_petal');
 
-		this.CharaInfoContainer2 = new PIXI.Container();
-		const InfomationBgTexture2 = PIXI.Texture.from("InfomationBgScreen2");
-		this.CharaInfoBgImg2 = new PIXI.Sprite(InfomationBgTexture2);
-      	this.CharaInfoBgImg2.anchor.set(0);// 左上が座標
-      	this.CharaInfoBgImg2.scale.set(InitialScale); // 初期スケールと画像サイズ調整
-      	this.CharaInfoBgImg2.x = 0; // 画面の一番左上に合わせる
-      	this.CharaInfoBgImg2.y = 0;
-		this.CharaInfoContainer2.addChild(this.CharaInfoBgImg2);
+        // --- 上部ヘッダー（自機選択 ＋ 選択中ステージ・難易度表示） ---
+        this._buildHeader();
 
+        // --- 左：自機プロフィール・装備・スキル詳細パネル ---
+        this._buildInfoPanels();
 
-		// 各情報を入れる枠を作る
-		const InfomationGraphics = new PIXI.Graphics();
-        InfomationGraphics.lineStyle(2, 0xffffff);
-		// サブが5つ、メインが2つ、のため
-		// 枠は名称、発射レート、威力
-		const BulletTextNumber = (5 + 2 + 1)*3;
-		// サブスキル2 ULT1 項目が3
-		const SkillTextNumber = (2+1+1)*2;
+        // --- 右：回転式メダリオンホイール ---
+        this._buildRotaryWheel();
 
+        this._refreshMissionContext();
+        this._refreshCharacterInfo();
+        this._updateMedallionTargets(true);
+        this.ResizeScreen(this.App, InitialScale);
+        super.SetScreenVisible(false);
+    }
 
+    _buildHeader() {
+        const bg = new PIXI.Graphics();
+        drawOrnateLacquerCard(bg, 64, 28, BASE_W - 128, 88, 14, 0xc9283e, 0x12091d, 0.92, 0xe6c37a);
+        this.RootContainer.addChild(bg);
 
-		this.BulletInfoTexts = [];
+        const title = new PIXI.Text('CHARACTER SELECT', new PIXI.TextStyle({
+            fontFamily: "'Noto Serif JP', 'Yu Mincho', serif",
+            fontSize: 40,
+            fontWeight: 'bold',
+            letterSpacing: 3,
+            fill: '#ffd884',
+            ...makeStrokeOpt('#120518', 4),
+        }));
+        title.anchor.set(0, 0.5);
+        title.x = 104;
+        title.y = 72;
+        this.RootContainer.addChild(title);
 
-		// コンテナを追加する
-		for (let i = 0; i < (BulletTextNumber); i++) {
-			const text = new PIXI.Text(String("a"), textStyle);
-			this.CharaInfoContainer1.addChild(text);
-			this.BulletInfoTexts.push(text);
-		}
+        const jpSub = new PIXI.Text('― 自機選択 ―', new PIXI.TextStyle({
+            fontFamily: "'Noto Serif JP', 'Yu Mincho', serif",
+            fontSize: 28,
+            letterSpacing: 4,
+            fill: '#fff4de',
+            ...makeStrokeOpt('#120518', 3),
+        }));
+        jpSub.anchor.set(0, 0.5);
+        jpSub.x = 610;
+        jpSub.y = 72;
+        this.RootContainer.addChild(jpSub);
 
-		this.SkillInfoTexts = [];
+        this.MissionTargetText = new PIXI.Text('壱ノ段 — 紅霧の麓  |  NORMAL', new PIXI.TextStyle({
+            fontFamily: "'DotGothic16', 'Yu Gothic UI', sans-serif",
+            fontSize: 24,
+            fill: '#ffdd88',
+            align: 'right',
+            ...makeStrokeOpt('#120518', 3),
+        }));
+        this.MissionTargetText.anchor.set(1, 0.5);
+        this.MissionTargetText.x = BASE_W - 104;
+        this.MissionTargetText.y = 72;
+        this.RootContainer.addChild(this.MissionTargetText);
+    }
 
-		// コンテナを追加する
-		for (let i = 0; i < (SkillTextNumber); i++) {
-			const text = new PIXI.Text(String("a"), textStyle);
-			this.CharaInfoContainer2.addChild(text);
-			this.SkillInfoTexts.push(text);
-		}
+    _buildInfoPanels() {
+        const leftX = 64;
+        const leftW = 970;
 
-		// コンテナに追加するのではなく、キャラ選択ごとにコンテナを作成する
-		this.CharaImageContainer = new PIXI.Container();
+        // 1. キャラクタープロフィール & 機体性能カード
+        this.ProfileCardBg = new PIXI.Graphics();
+        this.RootContainer.addChild(this.ProfileCardBg);
 
-		// キャラクターの画像の表示を行う
-		// まず円形の画像を用意する
-		const CharaRadius = this.ScreenBackgroundImage.width - this.ScreenBackgroundImage.width*0.05 - (this.ScreenBackgroundImage.width/2 - 0.1*this.ScreenBackgroundImage.width); // 円の半径
-		const CharaCenterX = 0; // 中心X
-		const CharaCenterY = this.ScreenBackgroundImage.height/2; // 中心Y
+        this.CharaCodeText = new PIXI.Text('', new PIXI.TextStyle({
+            fontFamily: "'DotGothic16', sans-serif",
+            fontSize: 22,
+            letterSpacing: 2,
+            fill: '#e6c37a',
+        }));
+        this.CharaCodeText.x = leftX + 36;
+        this.CharaCodeText.y = 166;
+        this.RootContainer.addChild(this.CharaCodeText);
 
-		const CharaImageKeys = Object.values(CharaImagePath);
-		const CharaAngleStep = (2 * Math.PI) / CharaImageKeys.length;
+        this.CharaNameText = new PIXI.Text('', new PIXI.TextStyle({
+            fontFamily: "'Noto Serif JP', 'Yu Mincho', serif",
+            fontSize: 48,
+            fontWeight: 'bold',
+            fill: '#fff4de',
+            ...makeStrokeOpt('#120518', 4),
+        }));
+        this.CharaNameText.x = leftX + 36;
+        this.CharaNameText.y = 200;
+        this.RootContainer.addChild(this.CharaNameText);
 
-		this.ScreenCharaImages = [];
+        this.CharaStatusBg = new PIXI.Graphics();
+        this.RootContainer.addChild(this.CharaStatusBg);
 
-		for (let i = 0; i < CharaImageKeys.length; i++) {
-			const Angle = CharaAngleStep * i;
-			const x = this.ScreenBackgroundImage.width - (CharaCenterX + CharaRadius * Math.cos(Angle)); // 中心座標軸が異なるため、修正する
-			const y = CharaCenterY + CharaRadius * Math.sin(Angle);
-			const CharaImageTexture = PIXI.Texture.from(CharaImageKeys[i]);
-			const CharaSprite = new PIXI.Sprite(CharaImageTexture);
-			CharaSprite.anchor.set(0.5);
-			CharaSprite.x = x;
-			CharaSprite.y = y;
-			CharaSprite.scale.set(InitialScale);
-			this.ScreenCharaImages.push(CharaSprite);
-			this.CharaImageContainer.addChild(this.ScreenCharaImages[i]);
-		}
+        this.CharaStatusText = new PIXI.Text('', new PIXI.TextStyle({
+            fontFamily: "'DotGothic16', sans-serif",
+            fontSize: 20,
+            fill: '#fff4de',
+        }));
+        this.CharaStatusText.anchor.set(1, 0.5);
+        this.CharaStatusText.x = leftX + leftW - 44;
+        this.CharaStatusText.y = 198;
+        this.RootContainer.addChild(this.CharaStatusText);
 
-		this.ClippingMask = new PIXI.Graphics();
-		this.ScreenContainer.addChild(this.ClippingMask);
-		this.CharaImageContainer.mask = this.ClippingMask; // マスクを追加
+        this.CharaTaglineText = new PIXI.Text('', new PIXI.TextStyle({
+            fontFamily: "'DotGothic16', 'Yu Gothic UI', sans-serif",
+            fontSize: 24,
+            fill: '#e8d9c5',
+            wordWrap: true,
+            wordWrapWidth: leftW - 72,
+        }));
+        this.CharaTaglineText.x = leftX + 36;
+        this.CharaTaglineText.y = 266;
+        this.RootContainer.addChild(this.CharaTaglineText);
 
-		// 矢印のコンテナを作成
-		this.ArrowContainer = new PIXI.Container();
-		const ArrowUpTexture = PIXI.Texture.from("ArrowImageUp");
-		this.ArrowUpImage = new PIXI.Sprite(ArrowUpTexture);
-		this.ArrowUpImage.anchor.set(0.5);// 左上が座標
-      	this.ArrowUpImage.scale.set(InitialScale); // 初期スケールと画像サイズ調整
-      	this.ArrowUpImage.x = 0; // 画面の一番左上に合わせる
-      	this.ArrowUpImage.y = 0;
-		this.ArrowContainer.addChild(this.ArrowUpImage);
+        // 実スペック取得（Type1ベース）
+        const type1 = character_info_list[CharacterTypeEnum.TYPE_1] || {};
+        const mainB = main_bulled_info_list[MainBulletEnum.M_BULLET_1] || {};
+        const subB = sub_bulled_info_list[SubBulletEnum.S_BULLET_1] || {};
 
-		const ArrowDownTexture = PIXI.Texture.from("ArrowImageDown");
-		this.ArrowDownImage = new PIXI.Sprite(ArrowDownTexture);
-		this.ArrowDownImage.anchor.set(0.5);// 左上が座標
-      	this.ArrowDownImage.scale.set(InitialScale); // 初期スケールと画像サイズ調整
-      	this.ArrowDownImage.x = 0; // 画面の一番左上に合わせる
-      	this.ArrowDownImage.y = 0;
-		this.ArrowContainer.addChild(this.ArrowDownImage);
-		
-		// アニメを追加
-		this.AnimateArrows();
+        const specs = [
+            { label: '最大体力', val: `${type1.character_maxhp ?? 250}`, ratio: 0.78, color: 0x33dd88 },
+            { label: '移動速度', val: `${type1.character_speed ?? 450}`, ratio: 0.72, color: 0x44bbff },
+            { label: '当たり判定', val: `${(type1.hitpoint_radius ?? 6.0).toFixed(1)} px`, ratio: 0.35, color: 0xff77aa },
+        ];
 
-		this.ScreenContainer.addChild(this.CharaImageContainer);
-		this.ScreenContainer.addChild(this.CharaInfoContainer1);
-		this.ScreenContainer.addChild(this.CharaInfoContainer2);
-		this.ScreenContainer.addChild(this.ArrowContainer);
-		this.updateButtonSelection(); // ボタンの初期位置を設定
-		super.SetScreenVisible(false); // 初期は非表示
-	}
-	
-		/**
-	   * リサイズ処理を行う
-	   * @param {PIXI.Application} App - メインPixiインスタンス
-		 * @param {number} CurrentOverallScale 現在のメイン画面倍率
-	   */
-		ResizeScreen(App, CurrentOverallScale){
-			if (!this.ScreenContainer) return;
+        const barStartY = 330;
+        specs.forEach((sp, i) => {
+            const by = barStartY + i * 44;
+            const lbl = new PIXI.Text(sp.label, new PIXI.TextStyle({
+                fontFamily: "'DotGothic16', sans-serif",
+                fontSize: 22,
+                fill: '#d9c5a0',
+            }));
+            lbl.x = leftX + 36;
+            lbl.y = by;
+            this.RootContainer.addChild(lbl);
 
-			 // リサイズするためにアニメ描写を削除する
-			if (this.ArrowUpTween) {
-				this.ArrowUpTween.kill();
-			}
-			if (this.ArrowDownTween) {
-				this.ArrowDownTween.kill();
-			}
-			gsap.killTweensOf(this.ArrowUpImage);
-		    gsap.killTweensOf(this.ArrowDownImage);
+            const track = new PIXI.Graphics();
+            drawRoundedPanel(track, leftX + 190, by + 4, 570, 20, 6, 0x0c0614, 0.95, 1, 0x5c446b, 0.6);
+            this.RootContainer.addChild(track);
 
-			// 背景の黒い画像を用意する
-			const DisplaySizeWidth = this.App.screen.width;
-			const DisplaySizeheight = this.App.screen.height;
-			let BaseTextureWidth = this.ScreenBackgroundImage.texture.orig.width;
-			let BaseTextureHeight = this.ScreenBackgroundImage.texture.orig.height;
-			const newTitleSize = this.CalculateAspectRatioFit(BaseTextureWidth, BaseTextureHeight, DisplaySizeWidth, DisplaySizeheight);
-			this.ScreenBackgroundImage.width = newTitleSize.width;
-			this.ScreenBackgroundImage.height = newTitleSize.height;	
-			// 一番左上を合わせる
-			const ScreenStartPointWidth = (App.screen.width  - this.ScreenBackgroundImage.width)  /2;
-			const ScreenStartPointheight = (App.screen.height - this.ScreenBackgroundImage.height) / 2;
-			this.ScreenBackgroundImage.x = ScreenStartPointWidth;
-			this.ScreenBackgroundImage.y = ScreenStartPointheight;
+            const bar = new PIXI.Graphics();
+            drawRoundedPanel(bar, leftX + 192, by + 6, Math.round(566 * sp.ratio), 16, 5, sp.color, 0.92, 0, 0, 0);
+            this.RootContainer.addChild(bar);
 
-			// 今回の表示方法は一味違う
-			// 1 16:9の画像を入れて、現在表示できる画面の横幅、縦幅をもらう
-			// 縦をめいいっぱい表示する
-			const NewBGScreenWidht = this.ScreenBackgroundImage.width;
-			const NewBGScreenHeight = this.ScreenBackgroundImage.height;
+            const vTxt = new PIXI.Text(sp.val, new PIXI.TextStyle({
+                fontFamily: "'DotGothic16', sans-serif",
+                fontSize: 22,
+                fill: '#fff4de',
+                align: 'right',
+            }));
+            vTxt.anchor.set(1, 0);
+            vTxt.x = leftX + leftW - 40;
+            vTxt.y = by;
+            this.RootContainer.addChild(vTxt);
+        });
 
-			// 表示画面の基準位置
-			const ScreenStartX = this.ScreenBackgroundImage.x;
-			const ScreenStartY = this.ScreenBackgroundImage.y;
-			
-			// 背景の画像をそのサイズに合うように修正
-			// まずは表の設計を行っていく
-			// 表の配置は右側，半分を使用する
-			// 縦は上2割がキャラ名，バレット説明4割，キャラ説明4割
-			const CharaInfoHeightParcent = 0.2;
-			const BulletInfoHeightParcent = 0.4;
-			const SkillInfoHeightParcent = 0.4;
-			// キャラ名表示区間を定義
-			const CharaNameHeight = (NewBGScreenHeight * CharaInfoHeightParcent);
-			
-			
-			
-			// 各余白を定義
-			const InfoMarginWidth = (NewBGScreenWidht)*0.05;
-			const InfoMarginHeight = (NewBGScreenHeight)*0.05;
+        // 2. 武器・スキル詳細パネル
+        const weaponBg = new PIXI.Graphics();
+        drawOrnateLacquerCard(weaponBg, leftX, 490, leftW, 388, 16, 0xe6c37a, 0x150a1e, 0.93, 0xe6c37a);
+        this.RootContainer.addChild(weaponBg);
 
-			const InfoTableSizeW1 = (NewBGScreenWidht /2)  - InfoMarginWidth*2; // 左右で2倍
-			const InfoTableSizeH1 = (NewBGScreenHeight * BulletInfoHeightParcent) - InfoMarginHeight*2; // 左右で2倍
+        const secTitle1 = new PIXI.Text('装備武装  //  WEAPONS', new PIXI.TextStyle({
+            fontFamily: "'DotGothic16', sans-serif",
+            fontSize: 24,
+            fill: '#ffd884',
+            ...makeStrokeOpt('#100414', 3),
+        }));
+        secTitle1.x = leftX + 36;
+        secTitle1.y = 514;
+        this.RootContainer.addChild(secTitle1);
 
-			this.CharaInfoBgImg1.width = InfoTableSizeW1;
-			this.CharaInfoBgImg1.height = InfoTableSizeH1;
-			this.CharaInfoBgImg1.x = ScreenStartX + (NewBGScreenWidht /2) + InfoMarginWidth;
-			this.CharaInfoBgImg1.y = ScreenStartY + CharaNameHeight + InfoMarginHeight;
+        const weaponRows = [
+            {
+                name: `主砲 (${mainB.bullet_number ?? 3}WAY 扇状弾)`,
+                speed: `弾速 ${mainB.y_speed ?? 1500}`,
+                power: `威力 ${mainB.damage ?? 25}`,
+                rate: `間隔 ${mainB.rate ?? 0.2}s`,
+            },
+            {
+                name: `副砲 (${subB.bullet_number ?? 6}連拡散弾)`,
+                speed: `弾速 ${subB.y_speed ?? 1200}`,
+                power: `威力 ${subB.damage ?? 7}`,
+                rate: `間隔 ${subB.rate ?? 0.2}s`,
+            },
+        ];
 
-			this.CharaInfoBgImg2.width = InfoTableSizeW1;
-			this.CharaInfoBgImg2.height = InfoTableSizeH1;
-			this.CharaInfoBgImg2.x = ScreenStartX + (NewBGScreenWidht /2) + InfoMarginWidth;
-			this.CharaInfoBgImg2.y = this.CharaInfoBgImg1.y + this.CharaInfoBgImg1.height + InfoMarginHeight;
-			
-			// 表になるように文字を配置していく
+        weaponRows.forEach((w, idx) => {
+            const ry = 556 + idx * 46;
+            const rowBg = new PIXI.Graphics();
+            drawRoundedPanel(rowBg, leftX + 34, ry, leftW - 68, 38, 8, 0x20102b, 0.85, 1, 0x7a5c8a, 0.5);
+            this.RootContainer.addChild(rowBg);
 
-			// マージン
-			const BulletInfoMarginHeight = this.CharaInfoBgImg1.height*0.025;
-			const BulletInfoMarginWidth = this.CharaInfoBgImg1.width*0.025;
-			// 情報表示の開始位置
-			const BulletStartPosX = this.CharaInfoBgImg1.x + BulletInfoMarginWidth;
-			const BulletStartPosY = this.CharaInfoBgImg1.y + BulletInfoMarginHeight;
+            const nTxt = new PIXI.Text(w.name, new PIXI.TextStyle({
+                fontFamily: "'DotGothic16', sans-serif",
+                fontSize: 21,
+                fill: '#fff4de',
+            }));
+            nTxt.x = leftX + 52;
+            nTxt.y = ry + 7;
+            this.RootContainer.addChild(nTxt);
 
-			// バレットの部分は横3つ縦8つのため
-			// 縦の長さは8分割
-			const BulletInfoHeight = (this.CharaInfoBgImg1.height - BulletInfoMarginHeight*2) / 8;
-			// 横は項目ごとに大きさが異なる 
-			const BulletInfoWidth = (this.CharaInfoBgImg1.width - BulletInfoMarginWidth*2);
-			// 5:2.5:2.5
-			const BulletInfoNameWidth = BulletInfoWidth*0.4;
-			const BulletInfoRateWidth = BulletInfoWidth*0.3;
-			const BulletInfoPowerWidth = BulletInfoWidth*0.3;
+            const statTxt = new PIXI.Text(`${w.speed}   |   ${w.power}   |   ${w.rate}`, new PIXI.TextStyle({
+                fontFamily: "'DotGothic16', sans-serif",
+                fontSize: 20,
+                fill: '#99ddff',
+                align: 'right',
+            }));
+            statTxt.anchor.set(1, 0);
+            statTxt.x = leftX + leftW - 54;
+            statTxt.y = ry + 8;
+            this.RootContainer.addChild(statTxt);
+        });
 
-			this.BulletInfoTexts[0].x = BulletStartPosX;
-			this.BulletInfoTexts[0].y = BulletStartPosY;
+        const div = new PIXI.Graphics();
+        strokeLine(div, leftX + 36, 664, leftX + leftW - 36, 664, 1.5, 0xe6c37a, 0.45);
+        this.RootContainer.addChild(div);
 
-			this.BulletInfoTexts[1].x = this.BulletInfoTexts[0].x + BulletInfoNameWidth;
-			this.BulletInfoTexts[1].y = BulletStartPosY;
+        const secTitle2 = new PIXI.Text('固有霊術  //  SKILLS & ULT', new PIXI.TextStyle({
+            fontFamily: "'DotGothic16', sans-serif",
+            fontSize: 24,
+            fill: '#ffd884',
+            ...makeStrokeOpt('#100414', 3),
+        }));
+        secTitle2.x = leftX + 36;
+        secTitle2.y = 678;
+        this.RootContainer.addChild(secTitle2);
 
-			this.BulletInfoTexts[2].x = this.BulletInfoTexts[1].x + BulletInfoRateWidth;
-			this.BulletInfoTexts[2].y = BulletStartPosY;
-			
-			// 縦一列3から9まで
-			// 一列で規則性をもって変化するのでヘルパ関数で処理をする
-			const BulletInfoPositionStart = (BulletInfoNamberStart, BulletInfoNamberEnd, StartXPoint, BulletBaseInfoHeight, CurrentOverallScale) => {
-				let PreviousPositionY=BulletBaseInfoHeight;
-				for (let i = BulletInfoNamberStart; i <=BulletInfoNamberEnd; ++i){
-					this.BulletInfoTexts[i].x = StartXPoint;
-					this.BulletInfoTexts[i].y = PreviousPositionY + BulletInfoHeight;
-					this.BulletInfoTexts[i].style.fontSize = InfoFontSize * CurrentOverallScale;
-					PreviousPositionY = this.BulletInfoTexts[i].y;
-				}
-			};
+        const skillLines = [
+            { tag: 'SKILL 1', color: '#77ddff', desc: '15秒ごとに4秒間、射撃が敵を追尾する誘導弾へと変化' },
+            { tag: 'SKILL 2', color: '#77ffaa', desc: '7秒ごとに霊力を紡ぎ、自機の体力を自動回復する' },
+            { tag: 'ULT [X/Space]', color: '#ffbb55', desc: '一定時間 完全無敵化＋高密度追尾強化（霊玉消費）' },
+        ];
 
-			// 弾の種類(3から9が同じ)
-			BulletInfoPositionStart(3, 9, this.BulletInfoTexts[0].x, this.BulletInfoTexts[0].y, CurrentOverallScale);
-			
-			// 弾の発射レート
-			BulletInfoPositionStart(10, 16, this.BulletInfoTexts[1].x, this.BulletInfoTexts[1].y, CurrentOverallScale);
+        skillLines.forEach((sk, idx) => {
+            const sy = 720 + idx * 46;
+            const tagTxt = new PIXI.Text(sk.tag, new PIXI.TextStyle({
+                fontFamily: "'DotGothic16', sans-serif",
+                fontSize: 21,
+                fontWeight: 'bold',
+                fill: sk.color,
+            }));
+            tagTxt.x = leftX + 40;
+            tagTxt.y = sy;
+            this.RootContainer.addChild(tagTxt);
 
-			// 弾の威力
-			BulletInfoPositionStart(17, 23, this.BulletInfoTexts[2].x, this.BulletInfoTexts[2].y, CurrentOverallScale);
+            const descTxt = new PIXI.Text(sk.desc, new PIXI.TextStyle({
+                fontFamily: "'DotGothic16', sans-serif",
+                fontSize: 21,
+                fill: '#f0e6d2',
+            }));
+            descTxt.x = leftX + 245;
+            descTxt.y = sy;
+            this.RootContainer.addChild(descTxt);
+        });
 
-			// スキル表も位置作成
-			// 半分を書く
-			const BulletInfoMarginHeight2 = this.CharaInfoBgImg2.height*0.025;
-			const BulletInfoMarginWidth2 = this.CharaInfoBgImg2.width*0.025;
-			
-			// 情報表示の開始位置
-			const BulletStartPosX2 = this.CharaInfoBgImg2.x + BulletInfoMarginHeight2;
-			const BulletStartPosY2 = this.CharaInfoBgImg2.y + BulletInfoMarginWidth2;
+        // 3. 左下アクションボタン群（戻る ＆ 出撃）
+        this.BackBtn = new PIXI.Container();
+        this.BackBtn.x = leftX;
+        this.BackBtn.y = 906;
+        const backBg = new PIXI.Graphics();
+        drawRoundedPanel(backBg, 0, 0, 320, 76, 14, 0x24132e, 0.94, 2, 0xe6c37a, 0.78);
+        this.BackBtn.addChild(backBg);
+        const backTxt = new PIXI.Text('← マップへ戻る', new PIXI.TextStyle({
+            fontFamily: "'DotGothic16', sans-serif",
+            fontSize: 26,
+            fill: '#e6c37a',
+            ...makeStrokeOpt('#100414', 3),
+        }));
+        backTxt.anchor.set(0.5);
+        backTxt.x = 160;
+        backTxt.y = 38;
+        this.BackBtn.addChild(backTxt);
+        makeInteractive(this.BackBtn);
+        this.BackBtn.on('pointerdown', () => {
+            this._mouseCancelled = true;
+        });
+        this.RootContainer.addChild(this.BackBtn);
 
-			// 表の一項目当たりの大きさを宣言
-			const SkillInfoHeight = (this.CharaInfoBgImg2.height - BulletInfoMarginHeight2*2) / 4;
-			// 横は項目ごとに大きさが異なる 
-			const SkillInfoWidth = (this.CharaInfoBgImg1.width - BulletInfoMarginWidth2*2);
-			// スキルの項目名と効果の部分で線を分ける
-			const SkillNameWidhtParcet =  0.4;
-			const SkillContainWidhtParcet =  1 - SkillNameWidhtParcet;
-			const SkillNameWidth = SkillInfoWidth*SkillNameWidhtParcet;
-			const SkillContainWidth = SkillInfoWidth*SkillContainWidhtParcet;
+        this.SortieBtn = new PIXI.Container();
+        this.SortieBtn.x = leftX + 344;
+        this.SortieBtn.y = 906;
+        this.SortieBg = new PIXI.Graphics();
+        drawOrnateLacquerCard(this.SortieBg, 0, 0, leftW - 344, 76, 14, 0xff5555, 0x5c1124, 0.97, 0xffd884);
+        this.SortieBtn.addChild(this.SortieBg);
+        const sortieTxt = new PIXI.Text('出撃 — SORTIE  [Enter / Z]', new PIXI.TextStyle({
+            fontFamily: "'Noto Serif JP', 'Yu Mincho', serif",
+            fontSize: 30,
+            fontWeight: 'bold',
+            letterSpacing: 2,
+            fill: '#ffd884',
+            ...makeStrokeOpt('#18040c', 4),
+        }));
+        sortieTxt.anchor.set(0.5);
+        sortieTxt.x = (leftW - 344) * 0.5;
+        sortieTxt.y = 38;
+        this.SortieBtn.addChild(sortieTxt);
+        makeInteractive(this.SortieBtn);
+        this.SortieBtn.on('pointerdown', () => {
+            this._mouseConfirmed = true;
+        });
+        this.RootContainer.addChild(this.SortieBtn);
 
-			this.SkillInfoTexts[0].x = BulletStartPosX2;
-			this.SkillInfoTexts[0].y = BulletStartPosY2;
+        this._profileBounds = { leftX, py: 142, leftW, ph: 328 };
+    }
 
-			this.SkillInfoTexts[1].x = this.SkillInfoTexts[0].x + SkillNameWidth;
-			this.SkillInfoTexts[1].y = BulletStartPosY2;
-			
-			// 一列で規則性をもって変化するのでヘルパ関数で処理をする
-			const SkillInfoPositionStart = (InfoNamberStart, InfoNamberEnd, StartXPoint, BaseInfoHeight, CurrentOverallScale, WrapWidth) => {
-				let PreviousPositionY=BaseInfoHeight;
-				for (let i = InfoNamberStart; i <=InfoNamberEnd; ++i){
-					this.SkillInfoTexts[i].x = StartXPoint;
-					this.SkillInfoTexts[i].y = PreviousPositionY + SkillInfoHeight;
-					
-					// 謎使用
-					// 謎仕様によってインスタンスを作り直さないと反映されない
-					const oldText = this.SkillInfoTexts[i];
-					const newText = new PIXI.Text(oldText.text, new PIXI.TextStyle({
-						fontSize: InfoFontSize * CurrentOverallScale,
-						wordWrap: true,
-						wordWrapWidth: WrapWidth,
-						breakWords: true,
-						fill: '#000000',
-						fontFamily: oldText.style.fontFamily,
-						align: oldText.style.align,
-					}));
+    _buildRotaryWheel() {
+        this.WheelContainer = new PIXI.Container();
+        this.RootContainer.addChild(this.WheelContainer);
 
-					newText.x = oldText.x;
-					newText.y = oldText.y;
-					this.CharaInfoContainer2.removeChild(oldText);
-					this.CharaInfoContainer2.addChild(newText);
-					this.SkillInfoTexts[i] = newText;
-					PreviousPositionY = this.SkillInfoTexts[i].y;
-				}
-			};
+        this.medallions = CHARA_METADATA.map((meta, idx) => {
+            const c = new PIXI.Container();
+            c._index = idx;
+            c._targetX = 1430;
+            c._targetY = 540;
+            c._targetScale = 1.0;
+            c._targetAlpha = 1.0;
 
-			// スキルの種類
-			SkillInfoPositionStart(2, 4, this.SkillInfoTexts[0].x, this.SkillInfoTexts[0].y, CurrentOverallScale, SkillNameWidth);
-			
-			// スキル効果
-			// こちらはフォントサイズをもっと下げる
-			const SkillContatinFomatMag = CurrentOverallScale*0.5;
-			SkillInfoPositionStart(5, 7, this.SkillInfoTexts[1].x, this.SkillInfoTexts[1].y, SkillContatinFomatMag, SkillContainWidth);
-			
-			// キャラの画像の再配置を行う
+            // 中身ポートレートまたは霊紋SVG
+            let portraitTex = null;
+            if (meta.usePortraitKey) {
+                try {
+                    const t = PIXI.Texture.from(meta.usePortraitKey);
+                    if (t && t.width > 1) portraitTex = t;
+                } catch (e) {
+                    portraitTex = null;
+                }
+            }
+            if (!portraitTex) {
+                portraitTex = getUiVisualTexture(meta.svgKey || 'ui_chara_silhouette_1');
+            }
 
+            const portrait = new PIXI.Sprite(portraitTex);
+            portrait.anchor.set(0.5);
+            // ui_chara_frame(360)の内金枠(r=149)にぴったり収める
+            const imgScale = 298 / Math.max(1, Math.min(portrait.texture?.width || 298, portrait.texture?.height || 298));
+            portrait.width = (portrait.texture?.width || 298) * imgScale;
+            portrait.height = (portrait.texture?.height || 298) * imgScale;
 
-			const CharaCenterX = 0; // 中心X
-			const CharaCenterY = NewBGScreenHeight/2; // 中心Y
+            const circleMask = new PIXI.Graphics();
+            drawCircleMask(circleMask, 148);
+            portrait.mask = circleMask;
+            c.addChild(circleMask);
+            c.addChild(portrait);
 
-			const CharaImageKeys = Object.values(CharaImagePath);
-			const CharaAngleStep = (2 * Math.PI) / CharaImageKeys.length;
+            // 漆金装飾フレーム
+            const frame = new PIXI.Sprite(getUiVisualTexture('ui_chara_frame'));
+            frame.anchor.set(0.5);
+            frame.width = 360;
+            frame.height = 360;
+            c.addChild(frame);
 
-			for (let i = 0; i < CharaImageKeys.length; i++) {
-				// 回転軸角度は通常よりπ分だけ早くなっている
-				const Angle = Math.PI + CharaAngleStep * i;
-				this.ScreenCharaImages[i].scale.set(CurrentOverallScale * 0.6);
-				// アンカーが画像の中心なので，半径は画像の幅も用いる
-				const CharaImageWidth = this.ScreenCharaImages[i].width;
-				const CharaRadius = NewBGScreenWidht - (NewBGScreenWidht*0.05 + CharaImageWidth / 2); // 円の半径
+            // メダリオン下部の簡易ネームプレート
+            const pill = new PIXI.Graphics();
+            drawRoundedPanel(pill, -120, 152, 240, 38, 12, 0x160b1d, 0.94, 1.5, meta.accentColor, 0.9);
+            c.addChild(pill);
 
-				const x = ScreenStartX + NewBGScreenWidht + (CharaCenterX + CharaRadius * Math.cos(Angle));
-				const y = ScreenStartY + CharaCenterY + CharaRadius * Math.sin(Angle);
-				this.ScreenCharaImages[i].x = x;
-				this.ScreenCharaImages[i].y = y;
-			}
+            const nameTxt = new PIXI.Text(meta.name, new PIXI.TextStyle({
+                fontFamily: "'Noto Serif JP', 'Yu Mincho', serif",
+                fontSize: 22,
+                fontWeight: 'bold',
+                fill: '#fff4de',
+                ...makeStrokeOpt('#100414', 3),
+            }));
+            nameTxt.anchor.set(0.5);
+            nameTxt.y = 171;
+            c.addChild(nameTxt);
 
-			// 回転のコンテナの基準位置を設定する
-			// 回転の中心はバックグラウンド画像のX軸は端，Y軸は中心
-			const RadiusCenteX = this.ScreenBackgroundImage.x + NewBGScreenWidht;
-			const RadiusCenteY = this.ScreenBackgroundImage.y + (NewBGScreenHeight*0.5);
+            makeInteractive(c);
+            c.on('pointerdown', () => {
+                if (this.selectedCharaIndex === idx) {
+                    this._mouseConfirmed = true;
+                } else {
+                    this.selectedCharaIndex = idx;
+                    this._refreshCharacterInfo();
+                    this._updateMedallionTargets(false);
+                    playSystemSe(this._confirmSound, 0.45);
+                }
+            });
 
-			this.CharaImageContainer.pivot.set(RadiusCenteX, RadiusCenteY); // 回転の中心を設定
-			this.CharaImageContainer.position.set(RadiusCenteX, RadiusCenteY); // 表示位置
+            this.WheelContainer.addChild(c);
+            return c;
+        });
 
-			this.ClippingMask.clear();
-			this.ClippingMask.beginFill(0xFFFFFF);
-			// マスクの位置とサイズを前景コンテナと完全に一致させる
-			this.ClippingMask.drawRect(this.ScreenBackgroundImage.x, this.ScreenBackgroundImage.y, NewBGScreenWidht, NewBGScreenHeight);
-			this.ClippingMask.endFill();
+        // クリック可能な上下ナビゲーション矢印
+        this.ArrowUpBtn = this._createNavArrow(1415, 210, true, () => this._stepSelection(-1));
+        this.ArrowDownBtn = this._createNavArrow(1415, 870, false, () => this._stepSelection(1));
+        this.RootContainer.addChild(this.ArrowUpBtn);
+        this.RootContainer.addChild(this.ArrowDownBtn);
 
-			// 矢印位置を設定する
-			// 横幅はキャラの回転半径の場所と同じ
-			const CharaRadiusX = ScreenStartX + (NewBGScreenWidht*0.05 + this.ScreenCharaImages[0].width / 2); // 円の半径
+        // 右下操作ガイド
+        const wheelGuide = new PIXI.Text('[↑/↓ / W/S] 機体切替   [Esc / Backspace] 戻る', new PIXI.TextStyle({
+            fontFamily: "'DotGothic16', sans-serif",
+            fontSize: 22,
+            fill: '#e6c37a',
+            align: 'center',
+            ...makeStrokeOpt('#100414', 3),
+        }));
+        wheelGuide.anchor.set(0.5);
+        wheelGuide.x = 1430;
+        wheelGuide.y = 974;
+        this.RootContainer.addChild(wheelGuide);
+    }
 
-			// キャラ画像を合わせる
-			BaseTextureWidth = this.ArrowDownImage.texture.orig.width;
-			BaseTextureHeight = this.ArrowDownImage.texture.orig.height;
+    _createNavArrow(x, y, isUp, onClick) {
+        const container = new PIXI.Container();
+        container.x = x;
+        container.y = y;
+        container._baseY = y;
 
-			this.ArrowDownImage.width = BaseTextureWidth * CurrentOverallScale*0.1;
-			this.ArrowDownImage.height = BaseTextureHeight * CurrentOverallScale*0.1;
-			this.ArrowDownImage.x = CharaRadiusX;
-			this.ArrowDownImage.y = ScreenStartY + NewBGScreenHeight*0.8 + (this.ArrowDownImage.height/2);
+        const g = new PIXI.Graphics();
+        drawRoundedPanel(g, -46, -24, 92, 48, 12, 0x1a0b24, 0.9, 2, 0xe6c37a, 0.85);
+        container.addChild(g);
 
-			BaseTextureWidth = this.ArrowUpImage.texture.orig.width;
-			BaseTextureHeight = this.ArrowUpImage.texture.orig.height;
+        const sym = new PIXI.Text(isUp ? '▲' : '▼', new PIXI.TextStyle({
+            fontFamily: "'DotGothic16', sans-serif",
+            fontSize: 26,
+            fill: '#ffd884',
+        }));
+        sym.anchor.set(0.5);
+        container.addChild(sym);
 
-			this.ArrowUpImage.width = BaseTextureWidth * CurrentOverallScale*0.1;
-			this.ArrowUpImage.height = BaseTextureHeight * CurrentOverallScale*0.1;
-			this.ArrowUpImage.x = CharaRadiusX;
-			this.ArrowUpImage.y = ScreenStartY + NewBGScreenHeight*0.2 - (this.ArrowUpImage.height/2);
+        makeInteractive(container);
+        container.on('pointerdown', onClick);
+        return container;
+    }
 
-			this.updateButtonSelection(); // ボタンの初期位置を設定(スクロール状態を更新)
-			this.AnimateArrows();
-		}
-	
-		/**
-	   * 画面の開始を行う
-	   * @param {boolean} Visible - true:ON false:OFF
-	   */
-	  StartScreen(){
-			this.UpdateBulletSkillInfomation();
-			this.AnimateArrows();
-			super.StartScreen();
-	  }
-		
-		/**
-	   * 画面の開始を行う
-	   * @param {boolean} Visible - true:ON false:OFF
-	   */
-	  EndScreen(){
-		super.EndScreen();
-	  }
+    _stepSelection(delta) {
+        const len = CHARA_METADATA.length;
+        this.selectedCharaIndex = (this.selectedCharaIndex + delta + len) % len;
+        this._refreshCharacterInfo();
+        this._updateMedallionTargets(false);
+        playSystemSe(this._confirmSound, 0.45);
+    }
+
+    _updateMedallionTargets(immediate = false) {
+        const len = this.medallions.length;
+        if (len === 0) return;
+
+        const sorted = [];
+        for (let i = 0; i < len; i++) {
+            let diff = i - this.selectedCharaIndex;
+            if (diff > Math.floor(len / 2)) diff -= len;
+            if (diff < -Math.floor(len / 2)) diff += len;
+
+            const absD = Math.abs(diff);
+            const targetX = 1415 + absD * absD * 68;
+            const targetY = 540 + diff * 210;
+            const targetScale = (diff === 0) ? 1.0 : (absD === 1 ? 0.56 : 0.36);
+            const targetAlpha = (diff === 0) ? 1.0 : (absD === 1 ? 0.72 : 0.36);
+
+            const m = this.medallions[i];
+            m._targetX = targetX;
+            m._targetY = targetY;
+            m._targetScale = targetScale;
+            m._targetAlpha = targetAlpha;
+
+            if (immediate) {
+                m.x = targetX;
+                m.y = targetY;
+                m.scale.set(targetScale);
+                m.alpha = targetAlpha;
+            }
+            sorted.push({ absD, m });
+        }
+
+        // 奥行き順に並び替え（選択中が最前面）
+        sorted.sort((a, b) => b.absD - a.absD);
+        for (const item of sorted) {
+            this.WheelContainer.addChild(item.m);
+        }
+    }
+
+    _refreshCharacterInfo() {
+        const meta = CHARA_METADATA[this.selectedCharaIndex] || CHARA_METADATA[0];
+        if (this.ProfileCardBg && this._profileBounds) {
+            const { leftX, py, leftW, ph } = this._profileBounds;
+            drawOrnateLacquerCard(this.ProfileCardBg, leftX, py, leftW, ph, 16, meta.accentColor, 0x160b20, 0.94, 0xe6c37a);
+        }
+        if (this.CharaCodeText) {
+            this.CharaCodeText.text = meta.code;
+            this.CharaCodeText.style.fill = meta.accentHex;
+        }
+        if (this.CharaNameText) {
+            this.CharaNameText.text = meta.name;
+        }
+        if (this.CharaStatusBg && this._profileBounds) {
+            const { leftX, leftW } = this._profileBounds;
+            const pillW = meta.isPrototype ? 356 : 204;
+            drawRoundedPanel(
+                this.CharaStatusBg,
+                leftX + leftW - 30 - pillW,
+                178,
+                pillW,
+                40,
+                10,
+                meta.isPrototype ? 0x2c1b0e : 0x0f2e20,
+                0.92,
+                1.5,
+                meta.isPrototype ? 0xffcc77 : 0x77ffaa,
+                0.85
+            );
+        }
+        if (this.CharaStatusText) {
+            this.CharaStatusText.text = meta.statusLabel;
+            this.CharaStatusText.style.fill = meta.isPrototype ? '#ffcc77' : '#77ffaa';
+        }
+        if (this.CharaTaglineText) {
+            this.CharaTaglineText.text = meta.tagline;
+        }
+        if (this.BgCircleOuter) {
+            this.BgCircleOuter.tint = meta.accentColor;
+        }
+    }
+
+    _refreshMissionContext() {
+        const stage = STAGE_METADATA[MapIndex] || STAGE_METADATA[0];
+        const diff = DIFFICULTY_METADATA[DifficultyLevel] || DIFFICULTY_METADATA[1];
+        if (this.MissionTargetText) {
+            this.MissionTargetText.text = `${stage.alt}・${stage.layerName}   |   ${diff.label.toUpperCase()}`;
+        }
+    }
 
     /**
-     * 画像を読み込み、PixiJSテクスチャを準備する関数
+     * リサイズ処理を行う
      */
-	async LoadScreenAssetsForPixi() {
-        const FrameKeysToLoad = ScreenImages.filter(key => ImageAssetPaths[key]);
-        const AssetsToLoadForPixi = FrameKeysToLoad.map(key => ({ alias: key, src: ImageAssetPaths[key] }));
-        if (AssetsToLoadForPixi.length > 0) {
-            await PIXI.Assets.load(AssetsToLoadForPixi);
+    ResizeScreen(App, CurrentOverallScale) {
+        if (!this.ScreenContainer) return;
+        this.NowScale = CurrentOverallScale;
+        fitLogicalRoot(this, this.LetterboxBg, this.RootContainer, App, BASE_W, BASE_H, 0x060410);
+    }
 
-            FrameKeysToLoad.forEach(key => {
-            const texture = PIXI.Texture.from(key);
-            this.ScreenTextures.push(texture);
-            });
+    /**
+     * 画面の開始を行う
+     */
+    StartScreen() {
+        this._mouseConfirmed = false;
+        this._mouseCancelled = false;
+        this.InputCooldown = 0.2;
+        this._refreshMissionContext();
+        this._refreshCharacterInfo();
+        this._updateMedallionTargets(true);
+        super.StartScreen();
+    }
+
+    EndScreen() {
+        this._mouseConfirmed = false;
+        this._mouseCancelled = false;
+        super.EndScreen();
+    }
+
+    async LoadScreenAssetsForPixi() {
+        try {
+            if (ImageAssetPaths.CharaSelect1) {
+                await PIXI.Assets.load({ alias: 'CharaSelect1', src: ImageAssetPaths.CharaSelect1 });
+                this.ScreenTextures.push(PIXI.Texture.from('CharaSelect1'));
+            }
+        } catch (e) {
+            console.warn('CharaSelect1 load fallback to SVG emblem:', e);
         }
-	}
-	
-		/**
-	   * ポーリングにて行う各画面の処理を行う
-	   * @param {number} DeltaTime - 前回からの変異時間
-	   * @param {instance} InputCurrentState - 入力情報
-	   * 
-	   */
-	  EventPoll(DeltaTime, InputCurrentState){
-		super.EventPoll(DeltaTime, InputCurrentState);
-		 if (this.InputCooldown > 0) {
+    }
+
+    /**
+     * ポーリングにて行う各画面の処理
+     */
+    EventPoll(DeltaTime, InputCurrentState) {
+        super.EventPoll(DeltaTime, InputCurrentState);
+
+        const dt = Math.min(DeltaTime || 0.016, 0.05);
+        this._elapsed += dt;
+
+        // アニメーション更新
+        if (this.BgCircleOuter) this.BgCircleOuter.rotation += 0.16 * dt;
+        if (this.BgCircleInner) this.BgCircleInner.rotation -= 0.24 * dt;
+        if (this.SortieBg) {
+            this.SortieBg.alpha = 0.88 + 0.12 * Math.sin(this._elapsed * 4.0);
+        }
+        if (this.ArrowUpBtn) {
+            this.ArrowUpBtn.y = this.ArrowUpBtn._baseY - Math.sin(this._elapsed * 3.5) * 5;
+        }
+        if (this.ArrowDownBtn) {
+            this.ArrowDownBtn.y = this.ArrowDownBtn._baseY + Math.sin(this._elapsed * 3.5) * 5;
+        }
+        for (const m of this.medallions) {
+            const k = Math.min(1, 14 * dt);
+            m.x += (m._targetX - m.x) * k;
+            m.y += (m._targetY - m.y) * k;
+            const curS = m.scale.x;
+            m.scale.set(curS + (m._targetScale - curS) * k);
+            m.alpha += (m._targetAlpha - m.alpha) * k;
+        }
+        updateAmbientPetals(this.ambientPetals, dt, this._elapsed, BASE_W, BASE_H);
+
+        if (this.InputCooldown > 0) {
             this.InputCooldown -= DeltaTime;
         }
 
-		// Keyの入力が何かあったかを判断する
-        if (!InputCurrentState || this.InputCooldown > 0) {
+        const mouseConfirmed = this._mouseConfirmed;
+        const mouseCancelled = this._mouseCancelled;
+        this._mouseConfirmed = false;
+        this._mouseCancelled = false;
+
+        if ((!InputCurrentState && !mouseConfirmed && !mouseCancelled) || this.InputCooldown > 0) {
             return this.ScreenState;
         }
 
-        let selectionChanged = false;
-        let confirmed = false;
-		let NextScreen = this.ScreenState; // 次のスクリーン情報
-        let DetectionRotation = false;
-		// ▼▼▼【ここから変更】ゲームパッド優先ロジック ▼▼▼
+        let moveDelta = 0;
+        let confirmed = mouseConfirmed;
+        let cancelled = mouseCancelled;
 
-        // 1. ゲームパッドの入力を優先してチェック
-        if (InputCurrentState.gamepad) {
-            const pad = InputCurrentState.gamepad;
-
-            // --- 十字キーまたは左スティックの左右 ---
-            if (pad.dpad.up) {
-                DetectionRotation = true;
-                selectionChanged = true;
-            } else if (pad.dpad.down) {
-                DetectionRotation = false;
-                selectionChanged = true;
-            }
-
-            // --- 決定ボタン (Aボタンなど) ---
-            if (pad.confirm) {
-                confirmed = true;
-            }
-        }
-        // 2. ゲームパッドの入力がなければ、キーボードをチェック
-        else {
-            // --- 左矢印キー ---
-            if (InputCurrentState.keys.has('ArrowUp')) {
-                DetectionRotation = true;
-                selectionChanged = true;
-            }
-            // --- 下矢印キー ---
-            else if (InputCurrentState.keys.has('ArrowDown')) {
-                DetectionRotation = false;
-                selectionChanged = true;
-            }
-            // --- エンターキー ---
-            else if (InputCurrentState.keys.has('Enter')) {
-                confirmed = true;
+        if (!confirmed && !cancelled && InputCurrentState) {
+            if (InputCurrentState.gamepad) {
+                const pad = InputCurrentState.gamepad;
+                if (pad.dpad.up) moveDelta = -1;
+                else if (pad.dpad.down) moveDelta = 1;
+                if (pad.confirm) confirmed = true;
+                if (pad.cancel) cancelled = true;
+            } else {
+                const keys = InputCurrentState.keys;
+                if (keys.has('ArrowUp') || keys.has('KeyW')) moveDelta = -1;
+                else if (keys.has('ArrowDown') || keys.has('KeyS')) moveDelta = 1;
+                else if (keys.has('Enter') || keys.has('KeyZ') || keys.has('Space')) confirmed = true;
+                else if (keys.has('Escape') || keys.has('Backspace')) cancelled = true;
             }
         }
 
-        // --- 入力後の処理を共通化 ---
-
-        // 選択が変更された場合
-        if (selectionChanged) {
-            // this.updateButtonSelection(); // 見た目を更新
-            // キャラ画像の回転を行う
-			this.RotateCharaContainer(DetectionRotation);
-			
-			this.InputCooldown = this.COOLDOWN_TIME; // キーリピートによる高速移動を防ぐ
+        if (cancelled) {
+            playSystemSe(this._confirmSound, 0.5);
+            this.InputCooldown = this.COOLDOWN_TIME;
+            return SCREEN_STATE.STAGE_SELECT;
         }
-        // 決定が押された場合
-        else if (confirmed) {
-			this.InputCooldown = this.COOLDOWN_TIME; // 決定後、少し待つ
 
-			// 押されたボタンに対して遷移先を決定する
-			// 現在表示されている回転方向に応じてキャラクターを選択する
-
-			NextScreen = SCREEN_STATE.GAMEPLAY;
+        if (moveDelta !== 0) {
+            this.InputCooldown = this.COOLDOWN_TIME;
+            this._stepSelection(moveDelta);
+        } else if (confirmed) {
+            playSystemSe(this._confirmSound, 0.65);
+            this.InputCooldown = this.COOLDOWN_TIME;
+            ChangeCharaIndex(this.selectedCharaIndex);
+            return SCREEN_STATE.GAMEPLAY;
         }
-		
-		// Keyの入力が何かあったかを判断する
-        return NextScreen;
-	  }
-	
-	
-	  Sound(){
-	
-	  }
 
-	/**
-     * ボタンの選択状態と説明文を更新するヘルパー関数
-     */
-    updateButtonSelection() {
-        if (!this.buttons || this.buttons.length == 0) return;
-		// ボタンをアクティブ状態に変更
-		
+        return this.ScreenState;
     }
 
-	/**
-     * キャラの情報を更新
-     */
-	UpdateBulletSkillInfomation(){
-		// 間に文字を入れていく
-		this.BulletInfoTexts[0].text = "";
-		this.BulletInfoTexts[1].text = "発射速度";
-		this.BulletInfoTexts[2].text = "威力";
+    Sound() {}
 
-		this.BulletInfoTexts[3].text = "メイン武器1";
-		this.BulletInfoTexts[4].text = "メイン武器2";
+    updateButtonSelection() {}
 
-		this.BulletInfoTexts[5].text = "サブ武器1";
-		this.BulletInfoTexts[6].text = "サブ武器2";
-		this.BulletInfoTexts[7].text = "サブ武器3";
-		this.BulletInfoTexts[8].text = "サブ武器4";
-		this.BulletInfoTexts[9].text = "サブ武器5";
-
-		// キャラのBulletの弾速度
-		// Main
-		this.BulletInfoTexts[10].text = "10.0 m/s";
-		this.BulletInfoTexts[11].text = "10.0 m/s";
-		// Sub
-		this.BulletInfoTexts[12].text = "10.0 m/s";
-		this.BulletInfoTexts[13].text = "10.0 m/s";
-		this.BulletInfoTexts[14].text = "10.0 m/s";
-		this.BulletInfoTexts[15].text = "10.0 m/s";
-		this.BulletInfoTexts[16].text = "10.0 m/s";
-		
-		// キャラのBulletの威力
-		// Main
-		this.BulletInfoTexts[17].text = "10";
-		this.BulletInfoTexts[18].text = "10";
-		// Sub
-		this.BulletInfoTexts[19].text = "10";
-		this.BulletInfoTexts[20].text = "10";
-		this.BulletInfoTexts[21].text = "10";
-		this.BulletInfoTexts[22].text = "10";
-		this.BulletInfoTexts[23].text = "10";
-
-		// 次にスキルの欄を記入する
-		this.SkillInfoTexts[0].text = "スキル項目";
-		this.SkillInfoTexts[1].text = "効果";
-		// スキル種類名
-		this.SkillInfoTexts[2].text = "スキル1";
-		this.SkillInfoTexts[3].text = "スキル2";
-		this.SkillInfoTexts[4].text = "ULT";
-
-		this.SkillInfoTexts[5].text = "15秒ごとに4秒間弾が追尾弾になる";
-		this.SkillInfoTexts[6].text = "7秒ごとに100ヒーリング";
-		this.SkillInfoTexts[7].text = "ULT効果";
-	}
-
-	/**
-     * キャラの画像を回転させる
-	 * @param {bool} direction  回転方向 true:時計回り false:反時計回り
-     */
-	RotateCharaContainer(direction) {
-		if(this.RotationCharaNow == false){
-			const CharaImageKeys = Object.values(CharaImagePath);
-			const CharaAngleStep = (2 * Math.PI) / CharaImageKeys.length;
-
-			const targetRotation = this.CharaImageContainer.rotation + (direction ? 1 : -1) * CharaAngleStep;
-			this.RotationCharaNow = true;
-			gsap.to(this.CharaImageContainer, {
-				rotation: targetRotation,
-				duration: 0.5,
-				ease: "power2.out",
-				onComplete: () => {
-					// キャラ情報を更新させる
-					// 回転運動のキャンセルを行う
-					this.RotationCharaNow = false;
-				}
-			});
-		}
-	
-	}
-
-	/**
-     * 矢印のアニメーションを描く
-     */
-	AnimateArrows() {
-		this.ArrowUpTween = gsap.to(this.ArrowUpImage, {
-			y: this.ArrowUpImage.y - (this.ArrowUpImage.height*0.1),
-			duration: 0.6,
-			yoyo: true,
-			repeat: -1,
-			ease: "sine.inOut",
-		});
-
-		this.ArrowDownTween = gsap.to(this.ArrowDownImage, {
-			y: this.ArrowDownImage.y + (this.ArrowDownImage.height*0.1),
-			duration: 0.6,
-			yoyo: true,
-			repeat: -1,
-			ease: "sine.inOut",
-		});
-	}
-
+    UpdateBulletSkillInfomation() {
+        this._refreshCharacterInfo();
+    }
 }

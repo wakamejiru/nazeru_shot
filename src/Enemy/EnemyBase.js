@@ -2,6 +2,7 @@
 import { Bullet, ChangeActivation } from '../bullet.js'; 
 import { ImageAssetPaths, main_bulled_info_list, sub_bulled_info_list, EnemyTypeEnum, EnemySkillTypeEnum } from '../game_status.js';
 import { showBurstWarning } from '../DangerWarning.js';
+import { getVisualTexture, ADD_BLEND } from '../VisualAssets.js';
 
 const SKILL_TIMER_MAX = 99;
 
@@ -93,6 +94,8 @@ export class EnemyBase {
 
         this.CanMoveFlag = true; // trueの時は移動OK,false時は移動不可
         this.IsEmphasisEffectPlaying = false;
+        this.IsDestroyed = false; // 敵が破棄/撃破されたかのフラグ
+        this.BossTheme = null;
             
         this.NowAttackLimitCnt = 0; // 攻撃の継続時間の情報 
 
@@ -119,7 +122,38 @@ export class EnemyBase {
         // 1. 必要な画像を読み込む
         await this.LoadScreenAssetsForPixi();
        
-        // 2. 読み込み完了後、テクスチャを取得してSpriteを生成する
+        // 2. ボス背後の東方風回転魔法陣（外・内2層）
+        const outerMagicTex = getVisualTexture('magic_circle_boss');
+        if (outerMagicTex) {
+            this.MagicCircleOuter = new PIXI.Sprite(outerMagicTex);
+            this.MagicCircleOuter.anchor.set(0.5);
+            this.MagicCircleOuter.x = this.x;
+            this.MagicCircleOuter.y = this.y;
+            const mSize = Math.max(this.EnemyWidth, this.EnemyHeight) * 1.55;
+            this.MagicCircleOuter.width = mSize;
+            this.MagicCircleOuter.height = mSize;
+            this.MagicCircleOuter.alpha = 0.30;
+            this.MagicCircleOuter.tint = this.BossTheme?.primaryColor || 0xff4466;
+            this.MagicCircleOuter.blendMode = ADD_BLEND;
+            this.EnemyContainer.addChild(this.MagicCircleOuter);
+        }
+
+        const innerMagicTex = getVisualTexture('magic_circle_spell');
+        if (innerMagicTex) {
+            this.MagicCircleInner = new PIXI.Sprite(innerMagicTex);
+            this.MagicCircleInner.anchor.set(0.5);
+            this.MagicCircleInner.x = this.x;
+            this.MagicCircleInner.y = this.y;
+            const sSize = Math.max(this.EnemyWidth, this.EnemyHeight) * 2.1;
+            this.MagicCircleInner.width = sSize;
+            this.MagicCircleInner.height = sSize;
+            this.MagicCircleInner.alpha = 0;
+            this.MagicCircleInner.tint = this.BossTheme?.secondaryColor || 0xffbb33;
+            this.MagicCircleInner.blendMode = ADD_BLEND;
+            this.EnemyContainer.addChild(this.MagicCircleInner);
+        }
+
+        // 3. 読み込み完了後、テクスチャを取得してSpriteを生成する
         const EnemyTexture = PIXI.Texture.from(this.EnemyImageKey);
         this.EnemyImage = new PIXI.Sprite(EnemyTexture);
         
@@ -152,25 +186,31 @@ export class EnemyBase {
         // 本体の上に重ねてコンテナに追加
         this.EnemyContainer.addChild(this.FlashOverlay);
 
+        const uiLayer = this.EnemyContainer._uiLayer || this.EnemyContainer;
+        const isV8 = typeof PIXI !== 'undefined' && PIXI.VERSION && parseInt(PIXI.VERSION, 10) >= 8;
+        const strokeOpt = isV8 ? { stroke: { color: '#000000', width: 4 } } : { stroke: '#000000', strokeThickness: 4 };
+
         // HPゲージ文字列を追加する
         this.HPGuageTextStyle = new PIXI.TextStyle({
             fontFamily: 'DotGothic16',
             fontSize: 36,
             fill: '#ffff42',
-            align: 'right'
+            align: 'right',
+            ...strokeOpt
         });
         this.HPGuageText = new PIXI.Text(`HP×${this.NowEnemyHPGuage}`, this.HPGuageTextStyle);
         this.HPGuageText.x = 0;
         this.HPGuageText.y = 0;
         this.HPGuageText.anchor.set(0);
-        this.EnemyContainer.addChild(this.HPGuageText);
+        uiLayer.addChild(this.HPGuageText);
 
         // skill名文字列を追加する
         this.SkillTextStyle = new PIXI.TextStyle({
             fontFamily: 'DotGothic16',
             fontSize: 36,
             fill: '#ffffff',
-            align: 'right'
+            align: 'right',
+            ...strokeOpt
         });
         this.SkillText = new PIXI.Text("Skill1Activate", this.SkillTextStyle);
         this.SkillText.x = 0;
@@ -178,20 +218,34 @@ export class EnemyBase {
         this.SkillText.anchor.set(1,0);
         this.SkillText.visible = false;
         this.SkillText.alpha = 0;
-        this.EnemyContainer.addChild(this.SkillText);
+        uiLayer.addChild(this.SkillText);
 
-         this.SkillTimerTextStyle = new PIXI.TextStyle({
+        this.SkillTimerTextStyle = new PIXI.TextStyle({
             fontFamily: 'DotGothic16',
-            fontSize: 36, // 少し小さくする
-            fill: '#ffffff', // 色を変える
-            align: 'right'
+            fontSize: 36,
+            fill: '#ffdd66',
+            align: 'right',
+            ...strokeOpt
         });
 
         this.SkillTimerText = new PIXI.Text(`${Math.ceil(this.SkillTimer)}`, this.SkillTimerTextStyle);
         this.SkillTimerText.anchor.set(1, 0); // 右上を基準にする
         this.SkillTimerText.visible = false;
         this.SkillTimerText.alpha = 0;
-        this.EnemyContainer.addChild(this.SkillTimerText);
+        uiLayer.addChild(this.SkillTimerText);
+    }
+
+    setBossTheme(theme) {
+        this.BossTheme = theme;
+        if (this.EnemyContainer) {
+            this.EnemyContainer._bossTheme = theme;
+        }
+        if (this.MagicCircleOuter && theme) {
+            this.MagicCircleOuter.tint = theme.primaryColor;
+        }
+        if (this.MagicCircleInner && theme) {
+            this.MagicCircleInner.tint = theme.secondaryColor;
+        }
     }
 
 
@@ -204,41 +258,58 @@ export class EnemyBase {
      * @param {number} NewShootingHeight :新しい画面の縦の大きさ
 	 */
     updateScale(NewScaleFactor, NewShootingStartX, NewShootingStartY, NewShootingWidth, NewShootingHeight) {
-        const OldEffectiveGameplayWidth = this.NowPlayAreaWidth;
-        const OldEffectiveGameplayHeight = this.NowPlayAreaHeight;
-        const RelativeX = this.x / OldEffectiveGameplayWidth;
-        const RelativeY = this.y / OldEffectiveGameplayHeight;
-        const RelativeTargetX = this.MoveingTargetX / OldEffectiveGameplayWidth;
-        const RelativeTargetY = this.MoveingTargetY / OldEffectiveGameplayHeight;
+        const OldEffectiveGameplayWidth = this.NowPlayAreaWidth || 1;
+        const OldEffectiveGameplayHeight = this.NowPlayAreaHeight || 1;
+        const RelativeX = (this.x - this.StartAreaX) / OldEffectiveGameplayWidth;
+        const RelativeY = (this.y - this.StartAreaY) / OldEffectiveGameplayHeight;
+        const RelativeTargetX = (this.MoveingTargetX - this.StartAreaX) / OldEffectiveGameplayWidth;
+        const RelativeTargetY = (this.MoveingTargetY - this.StartAreaY) / OldEffectiveGameplayHeight;
         
         this.CurrentScaleFactor = NewScaleFactor;
 
         this.EnemyWidth = this.EnemyConfigBase.enemy_width * NewScaleFactor;
         this.EnemyHeight = this.EnemyConfigBase.enemy_height * NewScaleFactor;
         this.EnemySpeed = this.EnemyConfigBase.enemy_speed * NewScaleFactor;
-        this.EnemyHitpointRadius = this.EnemyConfigBase.enemy_hitpoint_radius * NewScaleFactor;
+        this.EnemyHitPointRadius = this.EnemyConfigBase.enemy_hitpoint_radius * NewScaleFactor;
 
-
-        // キャラクターが指定の範囲内に収まるようにチェック
-        const PositionXY = this.IsAreaIn(RelativeX * NewShootingWidth, RelativeY * NewShootingHeight);
-        this.x = PositionXY.AreaXPos; 
-        this.y = PositionXY.AreaYPos; 
-        if (this.FlashOverlay) {
-            this.FlashOverlay.width = this.EnemyImage.width;
-            this.FlashOverlay.height = this.EnemyImage.height;
-            this.FlashOverlay.x = this.x;
-            this.FlashOverlay.y = this.y;
+        if (this.EnemyImage) {
+            this.EnemyImage.width = this.EnemyWidth;
+            this.EnemyImage.height = this.EnemyHeight;
         }
-        
+
         // 旧サイズを捨て更新
         this.NowPlayAreaWidth = NewShootingWidth; 
         this.NowPlayAreaHeight = NewShootingHeight;
         this.StartAreaX = NewShootingStartX;
         this.StartAreaY = NewShootingStartY;
 
+        // キャラクターが指定の範囲内に収まるようにチェック
+        const PositionXY = this.IsAreaIn(NewShootingStartX + RelativeX * NewShootingWidth, NewShootingStartY + RelativeY * NewShootingHeight);
+        this.x = PositionXY.AreaXPos; 
+        this.y = PositionXY.AreaYPos; 
+        if (this.FlashOverlay && this.EnemyImage) {
+            this.FlashOverlay.width = this.EnemyImage.width;
+            this.FlashOverlay.height = this.EnemyImage.height;
+            this.FlashOverlay.x = this.x;
+            this.FlashOverlay.y = this.y;
+        }
+        if (this.MagicCircleOuter) {
+            const mSize = Math.max(this.EnemyWidth, this.EnemyHeight) * 1.55;
+            this.MagicCircleOuter.width = mSize;
+            this.MagicCircleOuter.height = mSize;
+            this.MagicCircleOuter.x = this.x;
+            this.MagicCircleOuter.y = this.y;
+        }
+        if (this.MagicCircleInner) {
+            const sSize = Math.max(this.EnemyWidth, this.EnemyHeight) * 2.1;
+            this.MagicCircleInner.width = sSize;
+            this.MagicCircleInner.height = sSize;
+            this.MagicCircleInner.x = this.x;
+            this.MagicCircleInner.y = this.y;
+        }
 
         // 移動範囲も更新
-        const MovingPositionXY = this.IsAreaIn(RelativeTargetX * NewShootingWidth, RelativeTargetY * NewShootingHeight);
+        const MovingPositionXY = this.IsAreaIn(NewShootingStartX + RelativeTargetX * NewShootingWidth, NewShootingStartY + RelativeTargetY * NewShootingHeight);
         this.MoveingTargetX = MovingPositionXY.AreaXPos;
         this.MoveingTargetY = MovingPositionXY.AreaYPos;
         
@@ -381,11 +452,29 @@ export class EnemyBase {
 	 */
     DrawEnemyImage() {
         if (this.NowHP <= 0 || !this.EnemyImage) return;
+        const nowSec = Date.now() * 0.001;
         this.EnemyImage.x = this.x;
         this.EnemyImage.y = this.y;
         if (this.FlashOverlay) {
             this.FlashOverlay.x = this.x;
             this.FlashOverlay.y = this.y;
+        }
+        if (this.MagicCircleOuter) {
+            this.MagicCircleOuter.x = this.x;
+            this.MagicCircleOuter.y = this.y;
+            this.MagicCircleOuter.rotation = nowSec * (this.SkillActivate ? 1.1 : 0.6);
+            this.MagicCircleOuter.alpha = this.SkillActivate ? 0.42 : 0.28;
+        }
+        if (this.MagicCircleInner) {
+            this.MagicCircleInner.x = this.x;
+            this.MagicCircleInner.y = this.y;
+            this.MagicCircleInner.rotation = -nowSec * 0.9;
+            const targetAlpha = this.SkillActivate ? (0.34 + 0.08 * Math.sin(nowSec * 4)) : 0;
+            this.MagicCircleInner.alpha += (targetAlpha - this.MagicCircleInner.alpha) * 0.12;
+            const baseSize = Math.max(this.EnemyWidth, this.EnemyHeight) * 2.1;
+            const pulse = this.SkillActivate ? (1.0 + 0.08 * Math.sin(nowSec * 3.5)) : 1.0;
+            this.MagicCircleInner.width = baseSize * pulse;
+            this.MagicCircleInner.height = baseSize * pulse;
         }
         this.DrawHpBar();
     }
@@ -546,9 +635,10 @@ export class EnemyBase {
 	 * @param {number} DamageParam - 受けたダメージ
      */
 	DamageHit(DamageParam){
-        if (this.IsEmphasisEffectPlaying) return;
+        if (this.IsEmphasisEffectPlaying || this.IsDestroyed) return;
 		// ダメージを受けた処理を行う
 		this.NowHPGuageHP -= DamageParam;
+        this.NowHP = Math.max(0, this.NowHP - DamageParam);
         this.flashDamage(); // 被弾フラッシュを再生
         if(this.NowHPGuageHP <= 0){
             // 0以下の場合次のゲージに移行
@@ -561,42 +651,76 @@ export class EnemyBase {
      *ゲージを削り切った時の処理を行う
      */
     UpdateEndHPGuage(){
-            
+        if (this.IsDestroyed) return;
+
         this.SkillActivate = false;
         this.EndSkill = false;
         this.IsSkillTextShown = false;
 
         // 2. スキルUIを非表示にする
-        gsap.to(this.SkillText, {
+        if (this.SkillText) {
+            gsap.to(this.SkillText, {
+                    alpha: 0,
+                    duration: 0.5,
+                    ease: "power1.in",
+                    onComplete: () => { if (this.SkillText) this.SkillText.visible = false; }
+            });
+        }
+        if (this.SkillTimerText) {
+            gsap.to(this.SkillTimerText, {
                 alpha: 0,
                 duration: 0.5,
                 ease: "power1.in",
-                onComplete: () => { this.SkillText.visible = false; }
-        });
-        gsap.to(this.SkillTimerText, {
-            alpha: 0,
-            duration: 0.5,
-            ease: "power1.in",
-            onComplete: () => { this.SkillTimerText.visible = false; }
-        });
+                onComplete: () => { if (this.SkillTimerText) this.SkillTimerText.visible = false; }
+            });
+        }
 
         // 3. タイマーを初期値に戻す
         this.SkillTimer = SKILL_TIMER_MAX;
 
-        // 4. HPゲージをリセットし、本数を減らす
-        this.NowHPGuageHP = this.MaxHPGuageHP;
+        // 4. ゲージ本数を減らす
         --this.NowEnemyHPGuage;
 
         // 5. ゲージ破壊イベントを発行（弾消去などのため）
-        this.EnemyContainer.emit('gaugeBroken');
+        if (this.EnemyContainer) {
+            this.EnemyContainer.emit('gaugeBroken');
+        }
 
         // 6. 残りゲージ数を更新
-        if(this.NowEnemyHPGuage < 0){
+        if(this.NowEnemyHPGuage <= 0){
             this.NowEnemyHPGuage = 0;
-            // TODO: 敵撃破処理
+            this.NowHPGuageHP = 0;
+            this.NowHP = 0;
+            this.IsDestroyed = true;
+            if (this.HPGuageText) this.HPGuageText.text = `HP×0`;
         } else {
-            this.HPGuageText.text = `HP×${this.NowEnemyHPGuage}`;
+            this.NowHPGuageHP = this.MaxHPGuageHP;
+            if (this.HPGuageText) this.HPGuageText.text = `HP×${this.NowEnemyHPGuage}`;
         }
+    }
+
+    /**
+     * 敵インスタンスと関連リソースを破棄し、非同期ループを停止する
+     */
+    Destroy() {
+        this.IsDestroyed = true;
+        this.SkillActivate = false;
+        gsap.killTweensOf(this);
+        if (this.FlashOverlay) gsap.killTweensOf(this.FlashOverlay);
+        for (const uiObj of [this.HPGuageText, this.SkillText, this.SkillTimerText]) {
+            if (uiObj && !uiObj.destroyed) {
+                gsap.killTweensOf(uiObj);
+                if (uiObj.parent && !uiObj.parent.destroyed) uiObj.parent.removeChild(uiObj);
+                uiObj.destroy();
+            }
+        }
+        this.HPGuageText = null;
+        this.SkillText = null;
+        this.SkillTimerText = null;
+        if (this.EnemyContainer && !this.EnemyContainer.destroyed) {
+            this.EnemyContainer.destroy({ children: true });
+        }
+        this.EnemyContainer = null;
     }
 
 
@@ -645,39 +769,84 @@ export class EnemyBase {
     }
 
     /**
-     * スキル発動時のカットイン演出を再生するメソッド
+     * スキル発動時の東方風カットイン演出を再生するメソッド
      */
-    showSkillCutIn() {
-        if (!this.EnemyImageKey) return;
-        
-        // カットイン用の大型スプライトを作成
+    showSkillCutIn(spellName = '') {
+        if (!this.EnemyImageKey || !this.EnemyContainer || this.EnemyContainer.destroyed) return;
+
+        const targetContainer = this.EnemyContainer;
+        const themeColor = this.BossTheme?.primaryColor || 0xff3355;
+        const bandHeight = this.NowPlayAreaHeight * 0.22;
+        const centerY = this.StartAreaY + this.NowPlayAreaHeight * 0.48;
+
+        // 1. 東方風の斜め背景帯（視界を長時間塞がないよう半透明かつ1.4秒で消滅）
+        const band = new PIXI.Graphics();
+        const isV8 = typeof PIXI !== 'undefined' && PIXI.VERSION && parseInt(PIXI.VERSION, 10) >= 8;
+        if (typeof band.fill === 'function' && isV8) {
+            band.rect(-this.NowPlayAreaWidth, -bandHeight / 2, this.NowPlayAreaWidth * 2, bandHeight)
+                .fill({ color: themeColor, alpha: 0.28 });
+            band.moveTo(-this.NowPlayAreaWidth, -bandHeight / 2)
+                .lineTo(this.NowPlayAreaWidth, -bandHeight / 2)
+                .moveTo(-this.NowPlayAreaWidth, bandHeight / 2)
+                .lineTo(this.NowPlayAreaWidth, bandHeight / 2)
+                .stroke({ width: 2, color: 0xffffff, alpha: 0.75 });
+        } else {
+            band.beginFill(themeColor, 0.28);
+            band.drawRect(-this.NowPlayAreaWidth, -bandHeight / 2, this.NowPlayAreaWidth * 2, bandHeight);
+            band.endFill();
+            band.lineStyle(2, 0xffffff, 0.75);
+            band.moveTo(-this.NowPlayAreaWidth, -bandHeight / 2);
+            band.lineTo(this.NowPlayAreaWidth, -bandHeight / 2);
+            band.moveTo(-this.NowPlayAreaWidth, bandHeight / 2);
+            band.lineTo(this.NowPlayAreaWidth, bandHeight / 2);
+        }
+        band.x = this.StartAreaX + this.NowPlayAreaWidth * 0.5;
+        band.y = centerY;
+        band.rotation = -0.06;
+        band.alpha = 0;
+        targetContainer.addChildAt(band, 0);
+
+        gsap.timeline({
+            onComplete: () => {
+                if (band && !band.destroyed) {
+                    if (band.parent && !band.parent.destroyed) band.parent.removeChild(band);
+                    band.destroy();
+                }
+            }
+        })
+        .to(band, { alpha: 1, duration: 0.2, ease: 'power2.out' })
+        .to(band, { alpha: 0.85, duration: 0.8, ease: 'none' })
+        .to(band, { alpha: 0, duration: 0.35, ease: 'power2.in' });
+
+        // 2. ボスカットイン大型スプライト
         const texture = PIXI.Texture.from(this.EnemyImageKey);
         const cutInSprite = new PIXI.Sprite(texture);
         cutInSprite.anchor.set(0.5);
         cutInSprite.alpha = 0;
         
-        // シューティングエリアの中心に配置し、右から左へスライドさせる
-        const startX = this.StartAreaX + this.NowPlayAreaWidth * 1.2;
-        const targetX = this.StartAreaX + this.NowPlayAreaWidth * 0.5;
+        const startX = this.StartAreaX + this.NowPlayAreaWidth * 1.15;
+        const targetX = this.StartAreaX + this.NowPlayAreaWidth * 0.55;
         const endX = this.StartAreaX - this.NowPlayAreaWidth * 0.2;
         
         cutInSprite.x = startX;
-        cutInSprite.y = this.StartAreaY + this.NowPlayAreaHeight * 0.5;
+        cutInSprite.y = centerY;
         
-        // サイズを大きく設定（プレイエリア高さの70%）
-        const scale = (this.NowPlayAreaHeight * 0.7) / cutInSprite.texture.orig.height;
+        const scale = (this.NowPlayAreaHeight * 0.6) / Math.max(1, cutInSprite.texture.orig.height);
         cutInSprite.scale.set(scale);
         
-        // キャラクターや弾の裏側に表示されるように、コンテナの最背面(インデックス0)に追加
-        this.EnemyContainer.addChildAt(cutInSprite, 0);
+        targetContainer.addChildAt(cutInSprite, 1);
         
-        // アニメーションの実行
-        gsap.timeline()
-            .to(cutInSprite, { alpha: 0.25, x: targetX, duration: 0.4, ease: "power2.out" })
-            .to(cutInSprite, { x: targetX - 50, duration: 0.8, ease: "none" })
-            .to(cutInSprite, { alpha: 0, x: endX, duration: 0.4, ease: "power2.in", onComplete: () => {
-                cutInSprite.destroy();
-            }});
+        gsap.timeline({
+            onComplete: () => {
+                if (cutInSprite && !cutInSprite.destroyed) {
+                    if (cutInSprite.parent && !cutInSprite.parent.destroyed) cutInSprite.parent.removeChild(cutInSprite);
+                    cutInSprite.destroy();
+                }
+            }
+        })
+        .to(cutInSprite, { alpha: 0.30, x: targetX, duration: 0.35, ease: "power2.out" })
+        .to(cutInSprite, { x: targetX - 45, duration: 0.7, ease: "none" })
+        .to(cutInSprite, { alpha: 0, x: endX, duration: 0.35, ease: "power2.in" });
     }
 
      /**
@@ -694,15 +863,16 @@ export class EnemyBase {
         }
 
         // 1. スキル名をテキストに設定
-        this.SkillText.text = skillDefinition.name;
+        if (this.SkillText) this.SkillText.text = skillDefinition.name;
 
         // スキルカットイン演出を再生
-        this.showSkillCutIn();
+        this.showSkillCutIn(skillDefinition.name);
 
         // 1.5. スキル発動前の警告エフェクト（スペルカード発動の「溜め」演出）
         // 敵を中心に赤い警告円を表示してプレイヤーに準備時間を与える
         const warningRadius = Math.max(this.EnemyWidth, this.EnemyHeight) * 1.2;
         await showBurstWarning(this.EnemyContainer, this.x, this.y, warningRadius, 1.0);
+        if (this.IsDestroyed || !this.SkillActivate) return;
 
         if(skillDefinition.NoMoveFlag == false){
             
@@ -720,6 +890,7 @@ export class EnemyBase {
                     onComplete: resolve
                 });
             });
+            if (this.IsDestroyed || !this.SkillActivate) return;
         }
 
         // 4. 定義された攻撃関数を実行
@@ -727,6 +898,7 @@ export class EnemyBase {
         if (skillDefinition.attackFunction) {
             await skillDefinition.attackFunction.call(this, EnemyBulletArray, TargetPlayer);
         }
+        if (this.IsDestroyed) return;
 
         // スキルの終了フラグを行う
         this.SkillActivate = false;
@@ -734,8 +906,12 @@ export class EnemyBase {
         this.EndSkill = false; // 念のため
 
         // 2. スキルUIを非表示にするアニメーション
-        gsap.to(this.SkillText, { alpha: 0, duration: 0.5, onComplete: () => this.SkillText.visible = false });
-        gsap.to(this.SkillTimerText, { alpha: 0, duration: 0.5, onComplete: () => this.SkillTimerText.visible = false });
+        if (this.SkillText) {
+            gsap.to(this.SkillText, { alpha: 0, duration: 0.5, onComplete: () => { if (this.SkillText) this.SkillText.visible = false; } });
+        }
+        if (this.SkillTimerText) {
+            gsap.to(this.SkillTimerText, { alpha: 0, duration: 0.5, onComplete: () => { if (this.SkillTimerText) this.SkillTimerText.visible = false; } });
+        }
         
         // 3. スキルタイマーをリセット
         this.SkillTimer = SKILL_TIMER_MAX;

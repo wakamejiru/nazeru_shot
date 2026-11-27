@@ -11,6 +11,7 @@ import {
     SkillTypeEnum,
     ImageAssetPaths} from '../game_status.js';
 import { Bullet } from '../bullet.js'; // Bulletクラスもインポート
+import { getVisualTexture, ADD_BLEND } from '../VisualAssets.js';
 
 export class PlayerBase {    
     /**
@@ -62,6 +63,8 @@ export class PlayerBase {
         this.PussivSkillKey = CharacterConfig.passiv_skill;
         this.WakeUpULT = false;
         this.PassiveSkillDemageCut = 0.0;
+        this.InvincibleTimer = 0; // 被弾後の無敵時間
+        this.IsSlowMoving = false;
 
         // 移動用
         this.dx = 0;
@@ -110,18 +113,51 @@ export class PlayerBase {
         // 4. コンテナに追加
         this.CharacterContainer.addChild(this.CharacterImage);
 
-        // 当たり判定の画像を作成
-        const HitpointTexture = PIXI.Texture.from(this.HitPointImageKey);
+        // 最前面の当たり判定・魔法陣レイヤー
+        const hitboxLayer = this.CharacterContainer._hitboxLayer || this.CharacterContainer;
+
+        // 低速移動時の回転魔法陣
+        const slowCircleTex = getVisualTexture('magic_circle_player');
+        if (slowCircleTex) {
+            this.SlowMagicCircle = new PIXI.Sprite(slowCircleTex);
+            this.SlowMagicCircle.anchor.set(0.5);
+            this.SlowMagicCircle.x = this.x;
+            this.SlowMagicCircle.y = this.y;
+            this.SlowMagicCircle.width = this.CharacterImage.width * 1.85;
+            this.SlowMagicCircle.height = this.CharacterImage.height * 1.85;
+            this.SlowMagicCircle.alpha = 0.7;
+            this.SlowMagicCircle.blendMode = ADD_BLEND;
+            this.SlowMagicCircle.visible = false;
+            hitboxLayer.addChild(this.SlowMagicCircle);
+        }
+
+        // ULT無敵時の結界リング
+        const ultBarrierTex = getVisualTexture('ult_barrier');
+        if (ultBarrierTex) {
+            this.UltBarrierSprite = new PIXI.Sprite(ultBarrierTex);
+            this.UltBarrierSprite.anchor.set(0.5);
+            this.UltBarrierSprite.x = this.x;
+            this.UltBarrierSprite.y = this.y;
+            this.UltBarrierSprite.width = this.CharacterImage.width * 2.3;
+            this.UltBarrierSprite.height = this.CharacterImage.height * 2.3;
+            this.UltBarrierSprite.alpha = 0.85;
+            this.UltBarrierSprite.blendMode = ADD_BLEND;
+            this.UltBarrierSprite.visible = false;
+            hitboxLayer.addChild(this.UltBarrierSprite);
+        }
+
+        // 当たり判定の画像を作成（SVG版を優先使用）
+        const HitpointTexture = getVisualTexture('player_hitbox_core') || PIXI.Texture.from(this.HitPointImageKey);
         this.HitPointImage = new PIXI.Sprite(HitpointTexture);
 
-        // 画像の各種設定を行う
+        // 画像の各種設定を行う（外周グロー込みのため半径*2.8で白コアが実判定と一致）
         this.HitPointImage.anchor.set(0.5);
         this.HitPointImage.x = this.x;
         this.HitPointImage.y = this.y;
-        this.HitPointImage.width = this.HitPointRadius;
-        this.HitPointImage.height = this.HitPointRadius;
+        this.HitPointImage.width = this.HitPointRadius * 2.8;
+        this.HitPointImage.height = this.HitPointRadius * 2.8;
         this.HitPointImage.visible = false;
-        this.CharacterContainer.addChild(this.HitPointImage);
+        hitboxLayer.addChild(this.HitPointImage);
 
     }
 
@@ -158,14 +194,15 @@ export class PlayerBase {
      * @param {number} NewShootingWidth :新しい画面の幅
      * @param {number} NewShootingHeight :新しい画面の縦の大きさ
 	 */
-    async updateScale(NewScaleFactor, NewShootingStartX, NewShootingStartY, NewShootingWidth, NewShootingHeight) {
+    updateScale(NewScaleFactor, NewShootingStartX, NewShootingStartY, NewShootingWidth, NewShootingHeight) {
         // 古いゲーム画面のサイズをもらう
-        const oldEffectiveCanvasWidth =   this.NowPlayAreaWidth;
-        const oldEffectiveCanvasHeight =  this.NowPlayAreaHeight;
-        const relativeCenterX = this.x / oldEffectiveCanvasWidth;
-        const relativeCenterY = this.y / oldEffectiveCanvasHeight;
+        const oldEffectiveCanvasWidth = this.NowPlayAreaWidth || 1;
+        const oldEffectiveCanvasHeight = this.NowPlayAreaHeight || 1;
+        const relativeCenterX = (this.x - this.StartAreaX) / oldEffectiveCanvasWidth;
+        const relativeCenterY = (this.y - this.StartAreaY) / oldEffectiveCanvasHeight;
 
         this.CurrentScaleFactor = NewScaleFactor;
+        this.NowSpeed = this.BaseSpeed * this.CurrentScaleFactor;
 
         // 画像のサイズを合わせる
         this.CharacterImage.width = this.CharacterConfigBase.sprite_base_draw_width * this.CurrentScaleFactor;
@@ -173,18 +210,32 @@ export class PlayerBase {
 
 
         // 新しいサイズの座標に合わせる
-        this.x = relativeCenterX * NewShootingWidth;
-        this.y = relativeCenterY * NewShootingHeight;
+        this.x = NewShootingStartX + relativeCenterX * NewShootingWidth;
+        this.y = NewShootingStartY + relativeCenterY * NewShootingHeight;
         this.NowPlayAreaWidth = NewShootingWidth; 
         this.NowPlayAreaHeight = NewShootingHeight;
         this.StartAreaX = NewShootingStartX;
         this.StartAreaY = NewShootingStartY;
-        // 当たり判定の描画を変更
-        this.HitPointImage.x = this.x;
-        this.HitPointImage.y = this.y;
+        // 当たり判定・魔法陣・結界の描画を変更
         this.HitPointRadius = this.CharacterConfigBase.hitpoint_radius * this.CurrentScaleFactor;
-        this.HitPointImage.width = this.HitPointRadius;
-        this.HitPointImage.height = this.HitPointRadius;
+        if (this.HitPointImage) {
+            this.HitPointImage.x = this.x;
+            this.HitPointImage.y = this.y;
+            this.HitPointImage.width = this.HitPointRadius * 2.8;
+            this.HitPointImage.height = this.HitPointRadius * 2.8;
+        }
+        if (this.SlowMagicCircle) {
+            this.SlowMagicCircle.x = this.x;
+            this.SlowMagicCircle.y = this.y;
+            this.SlowMagicCircle.width = this.CharacterImage.width * 1.85;
+            this.SlowMagicCircle.height = this.CharacterImage.height * 1.85;
+        }
+        if (this.UltBarrierSprite) {
+            this.UltBarrierSprite.x = this.x;
+            this.UltBarrierSprite.y = this.y;
+            this.UltBarrierSprite.width = this.CharacterImage.width * 2.3;
+            this.UltBarrierSprite.height = this.CharacterImage.height * 2.3;
+        }
 
 
         // キャラクターの描画位置が範囲外になることを防止する
@@ -230,12 +281,18 @@ export class PlayerBase {
      * @param {number} DeltaTime :経過時間
 	 */
     move(InputState, DeltaTime) {
+        if (this.InvincibleTimer > 0) {
+            this.InvincibleTimer = Math.max(0, this.InvincibleTimer - (DeltaTime || 0));
+        }
+
         // 入力が何かあったときのみ動作する
         if(InputState){
             this.dx = 0;
             this.dy = 0;
             let isAnalogStick = false; // アナログスティックによる移動かどうかのフラグ
-            this.HitPointImage.visible = false;
+            this.IsSlowMoving = false;
+            if (this.HitPointImage) this.HitPointImage.visible = false;
+            if (this.SlowMagicCircle) this.SlowMagicCircle.visible = false;
             // --- 2. 入力ソースから移動ベクトル(dx, dy)を決定 (ゲームパッド優先) ---
             if (InputState.gamepad) {
                 const pad = InputState.gamepad;
@@ -280,7 +337,9 @@ export class PlayerBase {
 
             if (isSlowMoveKeyboard || isSlowMoveGamepad) {
                 currentSpeed = this.NowSpeed * this.SlowMoveFactor;
-                this.HitPointImage.visible = true; // 見えるようになる 
+                this.IsSlowMoving = true;
+                if (this.HitPointImage) this.HitPointImage.visible = true;
+                if (this.SlowMagicCircle) this.SlowMagicCircle.visible = true;
             }
 
             // --- 4. 移動量の計算と座標の更新 ---
@@ -330,26 +389,21 @@ export class PlayerBase {
         // OneThingの角度を計算する
 
         function getonethingangle(BulletNumber, SettingFullAngle) {
-            let OneThingPointRadius = SettingFullAngle / ((BulletNumber == 0) ? 1 : (BulletNumber - 1)); // 0割り防止
-            
-            // 全周が180度の倍率ではないかつ，偶数本数のときは垂直方向が基準位置にならない
-            let StartAngle = 0;
-            if ((SettingFullAngle % 180 !== 0) && (BulletNumber %2 !== 0)){
-                // 偶数かつ180度方向の場合垂直方向が基準値にならない
-                StartAngle = 90 - (Math.floor(BulletNumber/2 - 1) * OneThingPointRadius) - OneThingPointRadius/2 ;
+            if (BulletNumber <= 1) {
+                return { OneThingPointRadius: 0, StartAngle: 90 };
             }
-            {
-                // 奇数もしくは偶数だけど全周の場合，垂直方向を基準値化できる
-                StartAngle = 90 - (Math.floor(BulletNumber/2) * OneThingPointRadius);
-            }
-            return { OneThingPointRadius, StartAngle};
+            const OneThingPointRadius = SettingFullAngle / (BulletNumber - 1);
+            const StartAngle = 90 - ((BulletNumber - 1) / 2) * OneThingPointRadius;
+            return { OneThingPointRadius, StartAngle };
         }
 
         // メインの弾から計算する
         const BulletNumber =  BulletInfo.bullet_number;
         // 半径(低速モード時は倍率をかける)
-        const IsSlowMoveKeyboard = (InputCurrentState) ? InputCurrentState.keys.has('KeyZ') : false;
-        const BulletPointRadius =  BulletInfo.bullet_pointRadius * ((IsSlowMoveKeyboard == true) ? BulletInfo.z_bullet_pointRadius_mag : 1.0);
+        const IsSlowMove = (InputCurrentState)
+            ? (InputCurrentState.keys.has('KeyZ') || Boolean(InputCurrentState.gamepad?.buttons[6]?.pressed))
+            : false;
+        const BulletPointRadius =  BulletInfo.bullet_pointRadius * (IsSlowMove ? BulletInfo.z_bullet_pointRadius_mag : 1.0);
         // 一射の角度を計算(ここ再確認)
         const BulletPointAngleFull = BulletInfo.bullet_pointAngle;
         const ResultPointAngle = getonethingangle(BulletNumber, BulletPointAngleFull);
@@ -361,7 +415,7 @@ export class PlayerBase {
         // 打ち出し角度により，横方向の速度を変更する必要がある
         // 基本位置と計算は同じ
         // 一射の角度を計算(ここ再確認)(低速モード時は倍率をかける)
-        const ShotBulletAngleFull = BulletInfo.Bullet_Angle * ((IsSlowMoveKeyboard == true) ? BulletInfo.z_bullet_angle_mag : 1.0);
+        const ShotBulletAngleFull = BulletInfo.Bullet_Angle * (IsSlowMove ? BulletInfo.z_bullet_angle_mag : 1.0);
         const ResultShotAngle = getonethingangle(BulletNumber, ShotBulletAngleFull);
 
 
@@ -383,8 +437,11 @@ export class PlayerBase {
             const ShotAngleDeg = ShotStartAngleNumber + i * ShotOneStepBulletAngle;
             const ShotAngleRad = ShotAngleDeg * Math.PI / 180;
             const ShiftShotXspped = BulletInfo.x_speed + BulletInfo.y_speed * Math.cos(ShotAngleRad);
+            const ShiftShotYspeed = -BulletInfo.y_speed * Math.sin(ShotAngleRad);
             const ShiftShotXaccelX = BulletInfo.accel_x + BulletInfo.accel_y * Math.cos(ShotAngleRad);
+            const ShiftShotYaccelY = -BulletInfo.accel_y * Math.sin(ShotAngleRad);
             const ShiftShotXjeakX = BulletInfo.jeak_x + BulletInfo.jeak_y * Math.cos(ShotAngleRad);
+            const ShiftShotYjeakY = -BulletInfo.jeak_y * Math.sin(ShotAngleRad);
             
             // 上記処理を加速度，加加速度にも行う
             
@@ -400,9 +457,6 @@ export class PlayerBase {
                 orientation,
                 color,
                 damage,
-                y_speed,
-                accel_y,
-                jeak_y,
                 sine_wave_enabled,
                 sine_amplitude,
                 sine_angular_frequency,
@@ -418,15 +472,17 @@ export class PlayerBase {
                 
                 // 動的に計算される値や、外部から設定する値を設定
                 vx: ShiftShotXspped,
-                vy: -y_speed,  // 抽出したy_speedを使用
+                vy: ShiftShotYspeed,
                 ax: ShiftShotXaccelX,
-                ay: -accel_y,  // 抽出したaccel_yを使用
+                ay: ShiftShotYaccelY,
                 jx: ShiftShotXjeakX,
-                jy: -jeak_y,   // 抽出したjeak_yを使用
+                jy: ShiftShotYjeakY,
                 
                 target: EnemyInstance,
                 trackingStrength: this.trackingStrengthPower,
-                globalAlpha: 0.9,
+                globalAlpha: 0.55,
+                isPlayerBullet: true,
+                bulletStyle: (BulletInfo === this.MainBulletInfo) ? 'player_main' : 'player_sub',
             };
 
             // 作ったインスタンスをpushする
@@ -558,17 +614,53 @@ export class PlayerBase {
 	 */
     DrawPlayerImage() {
         if (this.NowHP <= 0 || !this.CharacterImage) return;
+        const now = Date.now();
         // 描画を反映
         this.CharacterImage.x = this.x;
         this.CharacterImage.y = this.y;
-        this.HitPointImage.x = this.x;
-        this.HitPointImage.y = this.y;
+        if (this.HitPointImage) {
+            this.HitPointImage.x = this.x;
+            this.HitPointImage.y = this.y;
+        }
+        if (this.SlowMagicCircle) {
+            this.SlowMagicCircle.x = this.x;
+            this.SlowMagicCircle.y = this.y;
+            this.SlowMagicCircle.rotation = now * 0.0025;
+        }
+        if (this.UltBarrierSprite) {
+            this.UltBarrierSprite.x = this.x;
+            this.UltBarrierSprite.y = this.y;
+            this.UltBarrierSprite.visible = this.WakeUpULT;
+            if (this.WakeUpULT) {
+                this.UltBarrierSprite.rotation = -now * 0.003;
+                const pulse = 1.0 + 0.08 * Math.sin(now * 0.015);
+                const baseBarrierSize = this.CharacterImage.width * 2.3;
+                this.UltBarrierSprite.width = baseBarrierSize * pulse;
+                this.UltBarrierSprite.height = baseBarrierSize * pulse;
+            }
+        }
 
-        // ULT（無敵）時間中の明滅演出
-        if (this.WakeUpULT) {
-            this.CharacterImage.alpha = 0.5 + 0.3 * Math.sin(Date.now() * 0.02);
+        // ULT（無敵）時間中または被弾無敵時間中の明滅演出
+        if (this.WakeUpULT || this.InvincibleTimer > 0) {
+            this.CharacterImage.alpha = 0.45 + 0.4 * Math.sin(now * 0.025);
         } else {
             this.CharacterImage.alpha = 1.0;
         }
+    }
+
+    Destroy() {
+        for (const sp of [this.HitPointImage, this.SlowMagicCircle, this.UltBarrierSprite]) {
+            if (sp && !sp.destroyed) {
+                if (sp.parent && !sp.parent.destroyed) sp.parent.removeChild(sp);
+                sp.destroy();
+            }
+        }
+        this.HitPointImage = null;
+        this.SlowMagicCircle = null;
+        this.UltBarrierSprite = null;
+        if (this.CharacterContainer && !this.CharacterContainer.destroyed) {
+            this.CharacterContainer.destroy({ children: true });
+        }
+        this.CharacterContainer = null;
     }
 }

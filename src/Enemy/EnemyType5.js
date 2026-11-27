@@ -129,7 +129,7 @@ export class EnemyType5 extends EnemyBase {
      */
     async pattern1_Loop(EnemyBulletArray, TargetPlayer, initialDelay) {
         await wait(initialDelay);
-        while (this.NowHPGuageHP > 0) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0) {
             const dm = 1.0 + DifficultyLevel * 0.5;
             if (!this.SkillActivate) {
                 const n = 5 + Math.floor(DifficultyLevel * 2);
@@ -158,8 +158,9 @@ export class EnemyType5 extends EnemyBase {
                             sine_amplitude: 40 + Math.random() * 20,
                             sine_angular_frequency: Math.PI * (1.5 + Math.random()),
                             sine_axis: "x",
-                            width: 10, height: 10, damage: 25, life: 18,
-                            BulletImageKey: "BulletTypeA", shape: "circle"
+                            width: 12, height: 12, damage: 25, life: 18,
+                            BulletImageKey: "BulletTypeA", shape: "circle",
+                            bulletStyle: "needle_purple"
                         }));
                     }
                 }
@@ -173,7 +174,7 @@ export class EnemyType5 extends EnemyBase {
      */
     async pattern2_Loop(EnemyBulletArray, TargetPlayer, initialDelay) {
         await wait(initialDelay);
-        while (this.NowHPGuageHP > 0) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0) {
             const dm = 1.0 + DifficultyLevel * 0.4;
             if (!this.SkillActivate) {
                 this.CanMoveFlag = false;
@@ -187,8 +188,9 @@ export class EnemyType5 extends EnemyBase {
                         const spd = 220 * dm;
                         EnemyBulletArray.push(new Bullet(this.EnemyContainer, this.x, this.y, {
                             vx: spd * Math.cos(a), vy: spd * Math.sin(a),
-                            width: 10, height: 10, damage: 20, life: 15,
-                            BulletImageKey: "BulletTypeA", shape: "circle"
+                            width: 12, height: 12, damage: 20, life: 15,
+                            BulletImageKey: "BulletTypeA", shape: "circle",
+                            bulletStyle: "orb_red"
                         }));
                     }
                 }
@@ -223,15 +225,15 @@ export class EnemyType5 extends EnemyBase {
         const dm = 1.0 + DifficultyLevel * 0.5;
         this.CanMoveFlag = false;
 
-        const originalSpeed = TargetPlayer.BaseSpeed || 200;
+        const originalSpeed = TargetPlayer.BaseSpeed * (TargetPlayer.CurrentScaleFactor || 1.0);
 
-        while (this.NowHPGuageHP > 0 && this.SkillActivate) {
-            // 1. 時間停止の予兆（背景を紫化、プレイヤー及び弾幕の完全静止）
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0 && this.SkillActivate) {
+            // 1. 時間停止の予兆（背景を紫化、弾幕の静止＆プレイヤー速度低下）
             this.timeOverlay.visible = true;
             gsap.to(this.timeOverlay, { alpha: 0.5, duration: 0.2 });
             
-            // プレイヤー移動封印
-            TargetPlayer.BaseSpeed = 0;
+            // プレイヤー移動速度をスローに（完全停止だと理不尽なため0.4倍）
+            TargetPlayer.NowSpeed = originalSpeed * 0.4;
             
             // 既存弾の速度を保存して停止
             const frozenBullets = [];
@@ -269,7 +271,8 @@ export class EnemyType5 extends EnemyBase {
                     const b = new Bullet(this.EnemyContainer, sx, sy, {
                         vx: 0, vy: 0, ax: 0, ay: 0,
                         width: 12, height: 12, damage: 25, life: 15,
-                        BulletImageKey: "BulletTypeA", shape: "circle"
+                        BulletImageKey: "BulletTypeA", shape: "circle",
+                        bulletStyle: "needle_red"
                     });
                     EnemyBulletArray.push(b);
                     newBullets.push({ bullet: b, angleRad });
@@ -278,14 +281,19 @@ export class EnemyType5 extends EnemyBase {
 
             await wait(1.2); // 1.2秒間の時間凍結
 
-            if (this.NowHPGuageHP <= 0 || !this.SkillActivate) {
-                TargetPlayer.BaseSpeed = originalSpeed;
+            if (this.IsDestroyed || this.NowHPGuageHP <= 0 || !this.SkillActivate) {
+                TargetPlayer.NowSpeed = TargetPlayer.BaseSpeed * (TargetPlayer.CurrentScaleFactor || 1.0);
+                if (this.timeOverlay) {
+                    gsap.killTweensOf(this.timeOverlay);
+                    this.timeOverlay.alpha = 0;
+                    this.timeOverlay.visible = false;
+                }
                 break;
             }
 
             // 3. 時間始動（背景復元、速度復元、新設弾の射出）
-            gsap.to(this.timeOverlay, { alpha: 0, duration: 0.2, onComplete: () => this.timeOverlay.visible = false });
-            TargetPlayer.BaseSpeed = originalSpeed;
+            gsap.to(this.timeOverlay, { alpha: 0, duration: 0.2, onComplete: () => { if (this.timeOverlay) this.timeOverlay.visible = false; } });
+            TargetPlayer.NowSpeed = TargetPlayer.BaseSpeed * (TargetPlayer.CurrentScaleFactor || 1.0);
 
             // 既存弾の速度復元
             for (const b of frozenBullets) {
@@ -305,8 +313,12 @@ export class EnemyType5 extends EnemyBase {
             await wait(2.0 / dm);
         }
         
-        TargetPlayer.BaseSpeed = originalSpeed;
-        this.timeOverlay.visible = false;
+        TargetPlayer.NowSpeed = TargetPlayer.BaseSpeed * (TargetPlayer.CurrentScaleFactor || 1.0);
+        if (this.timeOverlay) {
+            gsap.killTweensOf(this.timeOverlay);
+            this.timeOverlay.alpha = 0;
+            this.timeOverlay.visible = false;
+        }
         this.CanMoveFlag = true;
     }
 
@@ -319,7 +331,7 @@ export class EnemyType5 extends EnemyBase {
 
         const teleportCount = 3 + Math.floor(DifficultyLevel);
 
-        while (this.NowHPGuageHP > 0 && this.SkillActivate) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0 && this.SkillActivate) {
             const placedSpots = [];
 
             // 1. 高速テレポート＆置き弾
@@ -349,6 +361,7 @@ export class EnemyType5 extends EnemyBase {
                         vx: speed, vy: speed,
                         width: 14, height: 14, damage: 20, life: 20,
                         BulletImageKey: "BulletTypeA", shape: "circle",
+                        bulletStyle: "diamond_purple",
                         bounce: true,
                         minXArea: this.StartAreaX,
                         maxXArea: this.StartAreaX + this.NowPlayAreaWidth,
@@ -356,7 +369,7 @@ export class EnemyType5 extends EnemyBase {
                         maxYArea: this.StartAreaY + this.NowPlayAreaHeight,
                         bounceCount: 3
                     };
-                    RoundShotFunc(EnemyBulletArray, spot.x, spot.y, 6, i * 15, opt, 360, this.EnemyContainer);
+                    RoundShotFunc(EnemyBulletArray, spot.x, spot.y, 6, i * 15, opt, i * 15 + 360, this.EnemyContainer);
                 }
             }
 
@@ -372,7 +385,7 @@ export class EnemyType5 extends EnemyBase {
         const speedMultiplier = 2.5 + Math.tan(DifficultyLevel * 0.4); // 倍速スケール
         this.CanMoveFlag = true;
 
-        while (this.NowHPGuageHP > 0 && this.SkillActivate) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0 && this.SkillActivate) {
             // 本体が高速で点滅し、倍速状態を演出
             this.EnemyImage.alpha = 0.4 + 0.6 * Math.sin(Date.now() * 0.05);
 
@@ -388,8 +401,9 @@ export class EnemyType5 extends EnemyBase {
                 EnemyBulletArray.push(new Bullet(this.EnemyContainer, this.x, this.y, {
                     vx: 260 * speedMultiplier * Math.cos(a),
                     vy: 260 * speedMultiplier * Math.sin(a),
-                    width: 10, height: 10, damage: 20, life: 10,
-                    BulletImageKey: "BulletTypeA", shape: "circle"
+                    width: 12, height: 12, damage: 20, life: 10,
+                    BulletImageKey: "BulletTypeA", shape: "circle",
+                    bulletStyle: "needle_gold"
                 }));
             }
 
@@ -409,12 +423,12 @@ export class EnemyType5 extends EnemyBase {
         this.CanMoveFlag = false;
 
         let time = 0;
-        while (this.NowHPGuageHP > 0 && this.SkillActivate) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0 && this.SkillActivate) {
             time += 0.1;
 
             // 1. 螺旋風車を配置
-            const optWindmill = { vx: 160 * dm, vy: 160 * dm, width: 10, height: 10, damage: 20, life: 15, BulletImageKey: "BulletTypeA", shape: "circle" };
-            RoundShotFunc(EnemyBulletArray, this.x, this.y, 8, time * 25, optWindmill, 360, this.EnemyContainer);
+            const optWindmill = { vx: 160 * dm, vy: 160 * dm, width: 12, height: 12, damage: 20, life: 15, BulletImageKey: "BulletTypeA", shape: "circle", bulletStyle: "star_red" };
+            RoundShotFunc(EnemyBulletArray, this.x, this.y, 8, time * 25, optWindmill, time * 25 + 360, this.EnemyContainer);
 
             // 2. 定期的に「時間消し飛び」を発動
             if (Math.floor(time * 10) % 25 === 0) {
@@ -452,7 +466,7 @@ export class EnemyType5 extends EnemyBase {
         let history = []; // 弾の座標履歴
         let reverseTimer = 0;
 
-        while (this.NowHPGuageHP > 0 && this.SkillActivate) {
+        while (!this.IsDestroyed && this.NowHPGuageHP > 0 && this.SkillActivate) {
             // --- 順再生（Forward）フェーズ（3.0秒間） ---
             history = [];
             reverseTimer = 0;
@@ -465,8 +479,8 @@ export class EnemyType5 extends EnemyBase {
                 // 螺旋弾幕の射出
                 const a = (Date.now() * 0.003);
                 const count = 12;
-                const opt = { vx: 180, vy: 180, width: 12, height: 12, damage: 20, life: 10, BulletImageKey: "BulletTypeA", shape: "circle" };
-                RoundShotFunc(EnemyBulletArray, this.x, this.y, count, a * 180 / Math.PI, opt, 360, this.EnemyContainer);
+                const opt = { vx: 180, vy: 180, width: 12, height: 12, damage: 20, life: 10, BulletImageKey: "BulletTypeA", shape: "circle", bulletStyle: "orb_purple" };
+                RoundShotFunc(EnemyBulletArray, this.x, this.y, count, a * 180 / Math.PI, opt, a * 180 / Math.PI + 360, this.EnemyContainer);
 
                 // 全弾の現在の座標を履歴に記録
                 const frame = EnemyBulletArray.map(b => {
@@ -520,8 +534,8 @@ export class EnemyType5 extends EnemyBase {
                     if (b && !b.isHit) {
                         b.x = item.x;
                         b.y = item.y;
-                        b.pathCenterX = item.x + b.width / 2;
-                        b.pathCenterY = item.y + b.height / 2;
+                        b.pathCenterX = item.x;
+                        b.pathCenterY = item.y;
 
                         // ボス本体に極端に近づいたら吸収消滅させる
                         const distToBoss = Math.sqrt((b.x - this.x)**2 + (b.y - this.y)**2);

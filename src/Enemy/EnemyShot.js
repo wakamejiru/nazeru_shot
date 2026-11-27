@@ -35,18 +35,25 @@ export function SingleShotFunc(EnemyBulletList, CenterX, CenterY, Opitons, Scrre
     const LengthX = TargetX - StartPointX;  
     const LengthY = TargetY - StartPointY;
     const Distance = Math.sqrt(LengthX*LengthX + LengthY*LengthY);
-    const SIN_TARGET = LengthY / Distance;
-    const COS_TARGET = LengthX / Distance;
-    const NewSpeed = Math.sqrt(Opitons.vx*Opitons.vx + Opitons.vy*Opitons.vy);
-    const NewAccel = Math.sqrt(Opitons.ax*Opitons.ax + Opitons.ay*Opitons.ay); 
-    const NewJeak = Math.sqrt(Opitons.jx*Opitons.jx + Opitons.jy*Opitons.jy); 
+    // 距離0のときは真下へ発射
+    const SIN_TARGET = Distance > 0 ? LengthY / Distance : 1;
+    const COS_TARGET = Distance > 0 ? LengthX / Distance : 0;
+    const ovx = ChakcUndefined(Opitons.vx);
+    const ovy = ChakcUndefined(Opitons.vy);
+    const oax = ChakcUndefined(Opitons.ax);
+    const oay = ChakcUndefined(Opitons.ay);
+    const ojx = ChakcUndefined(Opitons.jx);
+    const ojy = ChakcUndefined(Opitons.jy);
+    const NewSpeed = Math.sqrt(ovx*ovx + ovy*ovy);
+    const NewAccel = Math.sqrt(oax*oax + oay*oay); 
+    const NewJeak = Math.sqrt(ojx*ojx + ojy*ojy); 
     
     const SpeedX = COS_TARGET * NewSpeed;
     const SpeedY = SIN_TARGET * NewSpeed;
-    const AccelX = SIN_TARGET * NewAccel;
-    const AccelY = COS_TARGET * NewAccel;
-    const JeakX = SIN_TARGET * NewJeak;
-    const JeakY = COS_TARGET * NewJeak;
+    const AccelX = COS_TARGET * NewAccel;
+    const AccelY = SIN_TARGET * NewAccel;
+    const JeakX = COS_TARGET * NewJeak;
+    const JeakY = SIN_TARGET * NewJeak;
 
 
     const bulletOptions = {
@@ -56,7 +63,7 @@ export function SingleShotFunc(EnemyBulletList, CenterX, CenterY, Opitons, Scrre
         ax: AccelX,
         ay: AccelY,
         jx: JeakX,
-        jy: JeakX,
+        jy: JeakY,
     };
 
     EnemyBulletList.push(new Bullet(ScrreenContainer, StartPointX, StartPointY, bulletOptions));
@@ -77,54 +84,58 @@ export function SingleShotFunc(EnemyBulletList, CenterX, CenterY, Opitons, Scrre
  */
 export function RoundShotFunc(EnemyBulletList, CenterX, CenterY, BulletNumber, 
     StartAngle,  Opitons, EndAngle, ScrreenContainer){
+    if (!BulletNumber || BulletNumber <= 0) return;
+
     // 作ったインスタンスをpushする
-    let StartPointX = CenterX;
-    let StartPointY = CenterY;
+    const StartPointX = CenterX;
+    const StartPointY = CenterY;
 
     // 何度ごとに，射出するかを決める
-    const OneStepAngle = (EndAngle - StartAngle)/BulletNumber;
+    const OneStepAngle = (EndAngle - StartAngle) / BulletNumber;
     const FirstAngle = StartAngle;
 
+    const baseVx = ChakcUndefined(Opitons.vx);
+    const baseVy = ChakcUndefined(Opitons.vy);
+    const baseAx = ChakcUndefined(Opitons.ax);
+    const baseAy = ChakcUndefined(Opitons.ay);
+    const baseJx = ChakcUndefined(Opitons.jx);
+    const baseJy = ChakcUndefined(Opitons.jy);
 
     for(let i = 0; i < BulletNumber; i++){
         const RadiusAngle = (FirstAngle + (OneStepAngle * i))* Math.PI / 180;
-        // 停止条件も変更する必要がある
-        // 速度を触る
-        const SpeedX = Opitons.vx * Math.cos(RadiusAngle);
-        const SpeedY = Opitons.vy * Math.sin(RadiusAngle);
-        const BulletAccelX = Opitons.ax * Math.cos(RadiusAngle);
-        const BulletAccelY = Opitons.ay * Math.sin(RadiusAngle);
-        const BulletJerkX = Opitons.jx * Math.cos(RadiusAngle);
-        const BulletJerkY = Opitons.jy * Math.sin(RadiusAngle);
+        const SpeedX = baseVx * Math.cos(RadiusAngle);
+        const SpeedY = baseVy * Math.sin(RadiusAngle);
+        const BulletAccelX = baseAx * Math.cos(RadiusAngle);
+        const BulletAccelY = baseAy * Math.sin(RadiusAngle);
+        const BulletJerkX = baseJx * Math.cos(RadiusAngle);
+        const BulletJerkY = baseJy * Math.sin(RadiusAngle);
         
-            const bulletOptions = {
-                vx: SpeedX, // ピクセル/秒
-                vy: SpeedY, // ピクセル/秒
-                ax: BulletAccelX,
-                ay: BulletAccelY,
-                jx: BulletJerkX,
-                jy: BulletJerkY,
+        const bulletOptions = {
+            ...Opitons,
+            vx: SpeedX, // ピクセル/秒
+            vy: SpeedY, // ピクセル/秒
+            ax: BulletAccelX,
+            ay: BulletAccelY,
+            jx: BulletJerkX,
+            jy: BulletJerkY,
 
+            width: Opitons.width ?? Opitons.bulletWidht,
+            height: Opitons.height ?? Opitons.bulletheight,
+            radius: Opitons.radius ?? Opitons.bulletRadius,
+            
+            damage: Opitons.damage ?? Opitons.bulletDamage,
+            life: Opitons.life ?? Opitons.bulletHP,
+            maxSpeed: Opitons.maxSpeed ?? Opitons.bulletMaxSpeed,
 
-                width: Opitons.bulletWidht,
-                height: Opitons.bulletheight,
-                radius: Opitons.bulletRadius,
-                
-                damage: Opitons.bulletDamage,
-                life: Opitons.bulletHP,
-                maxSpeed: Opitons.bulletMaxSpeed,
+            target: Opitons.target ?? Opitons.playerInstance, // 追尾する場合
+            trackingStrength: Opitons.trackingStrength, // 0なら追尾しない。追尾させる場合は0より大きい値
 
-                target: Opitons.playerInstance, // 追尾する場合
-                trackingStrength: Opitons.trackingStrength, // 0なら追尾しない。追尾させる場合は0より大きい値
-
-                // 弾の画像と形状
-                BulletImageKey: Opitons.BulletImageKey,
-                shape: Opitons.shape,
-
-            };
+            // 弾の画像と形状
+            BulletImageKey: Opitons.BulletImageKey,
+            shape: Opitons.shape,
+        };
 
         EnemyBulletList.push(new Bullet(ScrreenContainer, StartPointX, StartPointY, bulletOptions));
-
     }
 }
 
@@ -164,8 +175,8 @@ export function FanShotFunc(
         // 弾が1つの場合は、扇の中心方向へ発射
         FirstBulletAngleRad = FanCenterAngleRad;
     } else {
-        // 複数の弾の場合、扇状に均等に配置
-        FirstBulletAngleRad = FanCenterAngleRad - FanSpreadAngleRad *  numberOfBullets/ 2;
+        // 複数の弾の場合、中心角度に対して左右対称に配置
+        FirstBulletAngleRad = FanCenterAngleRad - FanSpreadAngleRad * (numberOfBullets - 1) / 2;
 
         AngleStepRad = FanSpreadAngleRad;
     }
@@ -218,62 +229,61 @@ export function windmillshotfunc(EnemyBulletList, centerX, centerY, ccw, Windmil
     WindmillPointRadiusfunc, bulletAngleStart, bulletAngleEnd, numberOfBullets ,Opitons,
     ScrreenContainer, shotCnt, shotAngleSpeed
 ){
-     // 作ったインスタンスをpushする
-    let StartPointX = centerX;
-    let StartPointY = centerY;
+    if (!numberOfBullets || numberOfBullets <= 0) return;
 
-    let BulletNumber = numberOfBullets;
+    const BulletNumber = numberOfBullets;
 
     // 何度ごとに，射出するかを決める
-    const OneStepAngle = (bulletAngleStart - bulletAngleEnd) / BulletNumber;
+    const OneStepAngle = (bulletAngleEnd - bulletAngleStart) / BulletNumber;
+    const dir = (ccw === true) ? 1 : -1;
+    const FirstAngle = bulletAngleStart + dir * shotCnt * shotAngleSpeed;
 
-    const FirstAngle = bulletAngleStart + shotCnt*shotAngleSpeed;
+    const baseVx = ChakcUndefined(Opitons.vx ?? Opitons.x_speed);
+    const baseVy = ChakcUndefined(Opitons.vy ?? Opitons.y_speed);
+    const baseAx = ChakcUndefined(Opitons.ax ?? Opitons.accel_x);
+    const baseAy = ChakcUndefined(Opitons.ay ?? Opitons.accel_y);
+    const baseJx = ChakcUndefined(Opitons.jx ?? Opitons.jeak_x);
+    const baseJy = ChakcUndefined(Opitons.jy ?? Opitons.jeak_y);
 
-    const StartRoopNumber = (ccw == true)? 0 :  BulletNumber;
-    const EndRoopNumber = (ccw == true)? BulletNumber :  0; 
-    const ShitRoopNumber = (ccw == true) ? 1 : -1;
-
-    for(let i = StartRoopNumber; i < EndRoopNumber; i+=ShitRoopNumber){
+    for(let i = 0; i < BulletNumber; i++){
         const RadiusAngle = (FirstAngle + (OneStepAngle * i))* Math.PI / 180;
-        // 停止条件も変更する必要がある
 
-        // 打ち出し距離を設定されたRadiusで変化させる
-        StartPointX += WindmillPointRadius * Math.cos(RadiusAngle);
-        StartPointY += WindmillPointRadius * Math.sin(RadiusAngle);
+        // 打ち出し距離を設定されたRadiusで中心から計算
+        const StartPointX = centerX + WindmillPointRadius * Math.cos(RadiusAngle);
+        const StartPointY = centerY + WindmillPointRadius * Math.sin(RadiusAngle);
 
         // 速度を触る
-        const SpeedX = Opitons.x_speed * Math.cos(RadiusAngle);
-        const SpeedY = Opitons.y_speed * Math.sin(RadiusAngle);
-        const BulletAccelX = Opitons.accel_x * Math.cos(RadiusAngle);
-        const BulletAccelY = Opitons.accel_y * Math.sin(RadiusAngle);
-        const BulletJerkX = Opitons.jeak_x * Math.cos(RadiusAngle);
-        const BulletJerkY = Opitons.jeak_y * Math.sin(RadiusAngle);
-// 将来的にかかかそくどまで考慮できるようにする
-        // const BulletSnapX = Opitons.snap_Y * Math.sin(RadiusAngle);
-        // const BulletSnapY = Opitons.snap_Y * Math.sin(RadiusAngle);
-            const bulletOptions = {
-                vx: SpeedX, // ピクセル/秒
-                vy: SpeedY, // ピクセル/秒
-                // 後で速度を追記
+        const SpeedX = baseVx * Math.cos(RadiusAngle);
+        const SpeedY = baseVy * Math.sin(RadiusAngle);
+        const BulletAccelX = baseAx * Math.cos(RadiusAngle);
+        const BulletAccelY = baseAy * Math.sin(RadiusAngle);
+        const BulletJerkX = baseJx * Math.cos(RadiusAngle);
+        const BulletJerkY = baseJy * Math.sin(RadiusAngle);
 
-                width: Opitons.bulletWidht,
-                height: Opitons.bulletheight,
-                radius: Opitons.bulletRadius,
-                
-                damage: Opitons.bulletDamage,
-                life: Opitons.bulletHP,
-                maxSpeed: Opitons.bulletMaxSpeed,
+        const bulletOptions = {
+            ...Opitons,
+            vx: SpeedX,
+            vy: SpeedY,
+            ax: BulletAccelX,
+            ay: BulletAccelY,
+            jx: BulletJerkX,
+            jy: BulletJerkY,
 
-                target: Opitons.playerInstance, // 追尾する場合
-                trackingStrength: Opitons.trackingStrength, // 0なら追尾しない。追尾させる場合は0より大きい値
+            width: Opitons.width ?? Opitons.bulletWidht,
+            height: Opitons.height ?? Opitons.bulletheight,
+            radius: Opitons.radius ?? Opitons.bulletRadius,
+            
+            damage: Opitons.damage ?? Opitons.bulletDamage,
+            life: Opitons.life ?? Opitons.bulletHP,
+            maxSpeed: Opitons.maxSpeed ?? Opitons.bulletMaxSpeed,
 
-                // 弾の画像と形状
-                BulletImageKey: Opitons.BulletImageKey,
-                shape: Opitons.shape,
+            target: Opitons.target ?? Opitons.playerInstance,
+            trackingStrength: Opitons.trackingStrength,
 
-            };
+            BulletImageKey: Opitons.BulletImageKey,
+            shape: Opitons.shape,
+        };
         EnemyBulletList.push(new Bullet(ScrreenContainer, StartPointX, StartPointY, bulletOptions));
-
     }
 }
 

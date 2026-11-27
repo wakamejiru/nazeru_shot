@@ -11,6 +11,10 @@ import {EnemyType4} from "../Enemy/EnemyType4.js";
 import {EnemyType5} from "../Enemy/EnemyType5.js";
 import {EnemyType6} from "../Enemy/EnemyType6.js";
 import {EnemyType7} from "../Enemy/EnemyType7.js";
+import { BackgroundManager } from '../BackgroundManager.js';
+import { EffectsManager } from '../EffectsManager.js';
+import { BOSS_THEMES } from '../VisualAssets.js';
+import { preloadUiVisualAssets, getUiVisualTexture, isPixiV8, makeStrokeOpt } from '../UiVisualAssets.js';
 
 // ボタンはない
 const ButtonID = Object.freeze({
@@ -58,6 +62,10 @@ export class GameScreen extends BaseScreen{
 			this.PlayerBulletInstances = [];
 			this.EnemyBulletInstances = [];
 			this.IsEffectPaused = false;
+			this.BackgroundManager = null;
+			this.EffectsManager = null;
+			this.ShakeTimer = 0;
+			this.ShakeIntensity = 0;
 			
 		}
 
@@ -75,11 +83,22 @@ export class GameScreen extends BaseScreen{
 
 			this.App.stage.addChild(this.ScreenContainer); // メインステージに追加
 
-			// 画像の読み込みを行う
-			await this.LoadcreenAssetsForPixi();
+			// 画像の読み込みを行う（プロシージャルSVG UIテクスチャも含む）
+			await Promise.all([
+				this.LoadcreenAssetsForPixi(),
+				preloadUiVisualAssets(),
+			]);
+
+			const pickUiOrFallback = (uiKey, fallbackAlias) => {
+				const t = getUiVisualTexture(uiKey);
+				if (t && (!PIXI?.Texture?.WHITE || t !== PIXI.Texture.WHITE)) {
+					return t;
+				}
+				return PIXI.Texture.from(fallbackAlias);
+			};
 
 			// 画像を作成
-			const ScreenBgTexture = PIXI.Texture.from("GameBgScreen");
+			const ScreenBgTexture = pickUiOrFallback('ui_game_bg', 'GameBgScreen');
 			this.ScreenBackgroundImage = new PIXI.Sprite(ScreenBgTexture);
 
 			// 画像のアンカーを設定
@@ -93,7 +112,7 @@ export class GameScreen extends BaseScreen{
 			this.ScreenContainer.addChild(this.ScreenBackgroundImage);
 
 			// 背景に置くロゴを追加
-			this.LogoImage = new PIXI.Sprite(PIXI.Texture.from("LogoImage"));
+			this.LogoImage = new PIXI.Sprite(pickUiOrFallback('ui_game_logo', 'LogoImage'));
 			this.LogoImage.anchor.set(0.5);// 左上が座標
 			this.LogoImage.scale.set(InitialScale); // 初期スケールと画像サイズ調整
 			this.LogoImage.x = 0; // 画面の一番左上に合わせる
@@ -102,20 +121,40 @@ export class GameScreen extends BaseScreen{
 			this.ScreenContainer.addChild(this.LogoImage);
 
 
-			// シューティングゲームの操作画面を作成(コンテナでまとめる)
-			// キャラなどはStart時に追加
+			// シューティングゲームの操作画面を作成(レイヤー分離でZ-Orderを厳格管理)
 			this.ShootingContainer = new PIXI.Container();
+			this.BgLayer = new PIXI.Container();
+			this.WarningLayer = new PIXI.Container();
+			this.PlayerBulletLayer = new PIXI.Container();
+			this.EntityLayer = new PIXI.Container();
+			this.EffectLayer = new PIXI.Container();
+			this.EnemyBulletLayer = new PIXI.Container();
+			this.HitboxOverlayLayer = new PIXI.Container();
+			this.UIOverlayLayer = new PIXI.Container();
+
 			this.ShootingBackgroundImage = new PIXI.Sprite(PIXI.Texture.from("ShootingScreen"));
 			this.ShootingBackgroundImage.anchor.set(0);// 左上が座標
 			this.ShootingBackgroundImage.scale.set(InitialScale); // 初期スケールと画像サイズ調整
 			this.ShootingBackgroundImage.x = 0; // 画面の一番左上に合わせる
 			this.ShootingBackgroundImage.y = 0;
-			this.ShootingContainer.addChild(this.ShootingBackgroundImage);
+			this.BgLayer.addChild(this.ShootingBackgroundImage);
+
+			this.BackgroundManager = new BackgroundManager(this.BgLayer, this.ShootingBackgroundImage);
+			this.EffectsManager = new EffectsManager(this.EffectLayer);
+
+			this.ShootingContainer.addChild(this.BgLayer);
+			this.ShootingContainer.addChild(this.WarningLayer);
+			this.ShootingContainer.addChild(this.PlayerBulletLayer);
+			this.ShootingContainer.addChild(this.EntityLayer);
+			this.ShootingContainer.addChild(this.EffectLayer);
+			this.ShootingContainer.addChild(this.EnemyBulletLayer);
+			this.ShootingContainer.addChild(this.HitboxOverlayLayer);
+			this.ShootingContainer.addChild(this.UIOverlayLayer);
 
 			// スコアの背景を追加(コンテナにまとめる)
 			this.ScoreContainer = new PIXI.Container();
 			// スコア用の文字列と，背景画像
-			this.ScoreBackgroundImage = new PIXI.Sprite(PIXI.Texture.from("ScoreBgImg"));
+			this.ScoreBackgroundImage = new PIXI.Sprite(pickUiOrFallback('ui_game_panel', 'ScoreBgImg'));
 			this.ScoreBackgroundImage.anchor.set(0);// 左上が座標
 			this.ScoreBackgroundImage.scale.set(InitialScale); // 初期スケールと画像サイズ調整
 			this.ScoreBackgroundImage.x = 0; // 画面の一番左上に合わせる
@@ -124,10 +163,11 @@ export class GameScreen extends BaseScreen{
 
 			// 文字列を追加する
 			this.ScoreTextStyle = new PIXI.TextStyle({
-				fontFamily: 'DotGothic16',
-				fontSize: 36,
-				fill: '#000000',
-				align: 'right'
+				fontFamily: "'DotGothic16', 'Yu Gothic UI', sans-serif",
+				fontSize: 34,
+				fill: '#fff4de',
+				align: 'right',
+				...makeStrokeOpt('#14081e', 4),
 			});
 			this.ScoreText = new PIXI.Text('Score: 0', this.ScoreTextStyle);
 			this.ScoreText.x = 0;
@@ -143,10 +183,11 @@ export class GameScreen extends BaseScreen{
 			this.ScoreContainer.addChild(this.hpBarBackground);
 			this.ScoreContainer.addChild(this.hpBarFill);
 			this.HPTextStyle = new PIXI.TextStyle({
-				fontFamily: 'DotGothic16',
-				fontSize: 36,
-				fill: '#000000',
-				align: 'right'
+				fontFamily: "'DotGothic16', 'Yu Gothic UI', sans-serif",
+				fontSize: 32,
+				fill: '#ffd884',
+				align: 'right',
+				...makeStrokeOpt('#14081e', 4),
 			});
 			this.HPText = new PIXI.Text("HP", this.HPTextStyle);
 			this.HPText.x = 0;
@@ -160,16 +201,18 @@ export class GameScreen extends BaseScreen{
 			this.ULTContainerOn = new PIXI.Container();
 			this.ULTContainerOff = new PIXI.Container();
 			this.UltPointOns=[];
-			this.UltPointOffs=[]
+			this.UltPointOffs=[];
+			const ultOnTex = pickUiOrFallback('ui_ult_orb_on', 'ULTPointImageOn');
+			const ultOffTex = pickUiOrFallback('ui_ult_orb_off', 'ULTPointImageOff');
 			for (let i =0; i < 5; ++i){
-				this.UltPointOns[i] = new PIXI.Sprite(PIXI.Texture.from("ULTPointImageOn"));
+				this.UltPointOns[i] = new PIXI.Sprite(ultOnTex);
 				this.UltPointOns[i].anchor.set(0, 0.5);
 				this.UltPointOns[i].scale.set(InitialScale); // 初期スケールと画像サイズ調整
 				this.UltPointOns[i].x = 0; // 画面の一番左上に合わせる
 				this.UltPointOns[i].y = 0;
 				this.ULTContainerOn.addChild(this.UltPointOns[i]);
 
-				this.UltPointOffs[i] = new PIXI.Sprite(PIXI.Texture.from("ULTPointImageOff"));
+				this.UltPointOffs[i] = new PIXI.Sprite(ultOffTex);
 				this.UltPointOffs[i].anchor.set(0, 0.5);
 				this.UltPointOffs[i].scale.set(InitialScale); // 初期スケールと画像サイズ調整
 				this.UltPointOffs[i].x = 0; // 画面の一番左上に合わせる
@@ -178,17 +221,18 @@ export class GameScreen extends BaseScreen{
 			}
 			
 			// ULTの背景を追加
-			this.ULTBackgroundImage = new PIXI.Sprite(PIXI.Texture.from("ULTBgImg"));
+			this.ULTBackgroundImage = new PIXI.Sprite(pickUiOrFallback('ui_game_panel', 'ULTBgImg'));
 			this.ULTBackgroundImage.anchor.set(0);// 左上が座標
 			this.ULTBackgroundImage.scale.set(InitialScale); // 初期スケールと画像サイズ調整
 			this.ULTBackgroundImage.x = 0; // 画面の一番左上に合わせる
 			this.ULTBackgroundImage.y = 0;
 
 			this.ULTTextStyle = new PIXI.TextStyle({
-				fontFamily: 'DotGothic16',
-				fontSize: 36,
-				fill: '#000000',
-				align: 'right'
+				fontFamily: "'DotGothic16', 'Yu Gothic UI', sans-serif",
+				fontSize: 32,
+				fill: '#ffd884',
+				align: 'right',
+				...makeStrokeOpt('#14081e', 4),
 			});
 			this.ULTText = new PIXI.Text("ULT", this.ULTTextStyle);
 			this.ULTText.x = 0;
@@ -206,6 +250,9 @@ export class GameScreen extends BaseScreen{
 			this.ShootingContainer.mask = this.ClippingMask;
 
 			this.ScreenContainer.addChild(this.ShootingContainer);
+			// シューティング領域の幻想和風二重額縁
+			this.ShootingFrameGraphics = new PIXI.Graphics();
+			this.ScreenContainer.addChild(this.ShootingFrameGraphics);
 			this.ScreenContainer.addChild(this.ScoreContainer);
 			this.ScreenContainer.addChild(this.ULTContainer);
 
@@ -253,8 +300,8 @@ export class GameScreen extends BaseScreen{
 		ResizeScreen(App, CurrentOverallScale){
 			if (!this.ScreenContainer) return;
 			this.NowScale = CurrentOverallScale;	
-			let BaseTextureWidth = this.ScreenBackgroundImage.texture.orig.width;
-			let BaseTextureHeight = this.ScreenBackgroundImage.texture.orig.height;
+			let BaseTextureWidth = this.ScreenBackgroundImage.texture.orig?.width || this.ScreenBackgroundImage.texture.width || 1920;
+			let BaseTextureHeight = this.ScreenBackgroundImage.texture.orig?.height || this.ScreenBackgroundImage.texture.height || 1080;
 			const DisplaySizeWidth = this.App.screen.width;
 			const DisplaySizeheight = this.App.screen.height;
 			const newTitleSize = this.CalculateAspectRatioFit(BaseTextureWidth, BaseTextureHeight, DisplaySizeWidth, DisplaySizeheight);
@@ -273,13 +320,19 @@ export class GameScreen extends BaseScreen{
 			const NowStartPointX = this.ScreenBackgroundImage.x;
 			const NowStartPointY = this.ScreenBackgroundImage.y;
 
-			// ロゴ画像を合わせる
-			BaseTextureWidth = this.LogoImage.texture.orig.width;
-			BaseTextureHeight = this.LogoImage.texture.orig.height;
-			this.LogoImage.width = BaseTextureWidth * CurrentOverallScale;
-			this.LogoImage.height = BaseTextureHeight * CurrentOverallScale;
+			// ロゴ画像を右サイドバー下部にフィットさせる
+			BaseTextureWidth = this.LogoImage.texture.orig?.width || this.LogoImage.texture.width || 480;
+			BaseTextureHeight = this.LogoImage.texture.orig?.height || this.LogoImage.texture.height || 180;
+			const logoFit = this.CalculateAspectRatioFit(
+				BaseTextureWidth,
+				BaseTextureHeight,
+				NowImageSizeWidth * 0.28,
+				NowImageSizeHeight * 0.22
+			);
+			this.LogoImage.width = logoFit.width;
+			this.LogoImage.height = logoFit.height;
 			this.LogoImage.x = NowStartPointX + NowImageSizeWidth*0.8;
-			this.LogoImage.y = NowStartPointY + NowImageSizeHeight*0.75;
+			this.LogoImage.y = NowStartPointY + NowImageSizeHeight*0.77;
 
 			// シューティング画面をリサイズ
 			// 画面は7割区域までもっていく 左余白は2割で幅は5割固定
@@ -294,35 +347,64 @@ export class GameScreen extends BaseScreen{
 			this.ClippingMask.drawRect(this.ShootingBackgroundImage.x, this.ShootingBackgroundImage.y, this.ShootingBackgroundImage.width, this.ShootingBackgroundImage.height);
 			this.ClippingMask.endFill();
 
+			// プレイ領域の和風二重金赤額縁
+			if (this.ShootingFrameGraphics) {
+				const fx = this.ShootingBackgroundImage.x;
+				const fy = this.ShootingBackgroundImage.y;
+				const fw = this.ShootingBackgroundImage.width;
+				const fh = this.ShootingBackgroundImage.height;
+				this.ShootingFrameGraphics.clear();
+				if (typeof this.ShootingFrameGraphics.stroke === 'function' && isPixiV8()) {
+					this.ShootingFrameGraphics.rect(fx - 4, fy - 4, fw + 8, fh + 8).stroke({ width: 3 * CurrentOverallScale, color: 0xe6c37a, alpha: 0.9 });
+					this.ShootingFrameGraphics.rect(fx - 1, fy - 1, fw + 2, fh + 2).stroke({ width: 1.5 * CurrentOverallScale, color: 0xc9283e, alpha: 0.85 });
+				} else {
+					this.ShootingFrameGraphics.lineStyle(3 * CurrentOverallScale, 0xe6c37a, 0.9);
+					this.ShootingFrameGraphics.drawRect(fx - 4, fy - 4, fw + 8, fh + 8);
+					this.ShootingFrameGraphics.lineStyle(1.5 * CurrentOverallScale, 0xc9283e, 0.85);
+					this.ShootingFrameGraphics.drawRect(fx - 1, fy - 1, fw + 2, fh + 2);
+					this.ShootingFrameGraphics.lineStyle(0);
+				}
+			}
+
+			if (this.BackgroundManager) {
+				this.BackgroundManager.resize(
+					this.ShootingBackgroundImage.x,
+					this.ShootingBackgroundImage.y,
+					this.ShootingBackgroundImage.width,
+					this.ShootingBackgroundImage.height,
+					CurrentOverallScale
+				);
+			}
+
 
 			// スコアの表示個所を作る
-			this.ScoreBackgroundImage.width = NowImageSizeWidth * 0.3
-			this.ScoreBackgroundImage.height = NowImageSizeHeight * 0.2
+			this.ScoreBackgroundImage.width = NowImageSizeWidth * 0.3;
+			this.ScoreBackgroundImage.height = NowImageSizeHeight * 0.2;
     	  	this.ScoreBackgroundImage.x = this.ShootingBackgroundImage.x + this.ShootingBackgroundImage.width + NowImageSizeWidth*0.05;
 	      	this.ScoreBackgroundImage.y = this.ShootingBackgroundImage.y + NowImageSizeHeight * 0.1;
 
-			// スコアの文字列を背景に収める
-			this.ScoreText.style.fontSize = this.ScoreTextStyle.fontSize * CurrentOverallScale;
-			this.ScoreText.x = this.ScoreBackgroundImage.x + this.ScoreBackgroundImage.width*0.05;
-			this.ScoreText.y = this.ScoreBackgroundImage.y + this.ScoreBackgroundImage.height*0.25;
+			// スコアの文字列を背景に収める（定数基準でリサイズ蓄積を防止）
+			this.ScoreText.style.fontSize = 34 * CurrentOverallScale;
+			this.ScoreText.x = this.ScoreBackgroundImage.x + this.ScoreBackgroundImage.width*0.075;
+			this.ScoreText.y = this.ScoreBackgroundImage.y + this.ScoreBackgroundImage.height*0.28;
 
-			this.HPText.style.fontSize = this.HPTextStyle.fontSize * CurrentOverallScale;
+			this.HPText.style.fontSize = 32 * CurrentOverallScale;
 			this.HPText.x = this.ScoreText.x;
-			this.HPText.y = this.ScoreText.y + this.ScoreBackgroundImage.height*0.5;
+			this.HPText.y = this.ScoreBackgroundImage.y + this.ScoreBackgroundImage.height*0.72;
 
-			// スコア背景の幅を基準に、左右に5%ずつのマージンを設ける（合計90%の幅）
-			const HPMargin = (this.ScoreBackgroundImage.width * 0.05);
-			const hpBarMaxWidth = this.ScoreBackgroundImage.width * 0.8 - HPMargin;
-			const hpBarMarginX = this.ScoreBackgroundImage.width  - hpBarMaxWidth - HPMargin;
-			const hpBarHeight = this.ScoreBackgroundImage.height * 0.25; // HPバーの高さ
+			// スコア背景の幅を基準にマージンを設定
+			const HPMargin = (this.ScoreBackgroundImage.width * 0.075);
+			const hpBarMaxWidth = this.ScoreBackgroundImage.width * 0.72 - HPMargin;
+			const hpBarMarginX = this.ScoreBackgroundImage.width - hpBarMaxWidth - HPMargin;
+			const hpBarHeight = this.ScoreBackgroundImage.height * 0.22; // HPバーの高さ
 			
-			// HPバーの座標を計算 (スコア背景の下に配置、Y方向に少し間隔をあける)
+			// HPバーの座標を計算
 			const hpBarX = this.ScoreBackgroundImage.x + hpBarMarginX;
-			const hpBarY = this.ScoreBackgroundImage.y + this.ScoreBackgroundImage.height * 0.75;
+			const hpBarY = this.ScoreBackgroundImage.y + this.ScoreBackgroundImage.height * 0.72;
 
 			// HPバーの背景を描画（暗い色）
 			this.hpBarBackground.clear();
-			this.hpBarBackground.beginFill(0x333333, 0.8); // 色:ダークグレー, 透明度:80%
+			this.hpBarBackground.beginFill(0x22102c, 0.88);
 			this.hpBarBackground.drawRoundedRect(hpBarX, hpBarY - (hpBarHeight * 0.5), hpBarMaxWidth, hpBarHeight, 5 * CurrentOverallScale);
 			this.hpBarBackground.endFill();
 
@@ -342,25 +424,26 @@ export class GameScreen extends BaseScreen{
 			this.ULTBackgroundImage.x = this.ScoreBackgroundImage.x;
 			this.ULTBackgroundImage.y = this.ScoreBackgroundImage.y + this.ScoreBackgroundImage.height + NowImageSizeHeight * 0.1;
 
-			this.ULTText.style.fontSize = this.ULTTextStyle.fontSize * CurrentOverallScale;
-			this.ULTText.x = this.ULTBackgroundImage.x + this.ULTBackgroundImage.width*0.05;
+			this.ULTText.style.fontSize = 32 * CurrentOverallScale;
+			this.ULTText.x = this.ULTBackgroundImage.x + this.ULTBackgroundImage.width*0.075;
 			this.ULTText.y = this.ULTBackgroundImage.y + this.ULTBackgroundImage.height*0.5;
 
-			const ULTPointAreaWidht = this.ULTBackgroundImage.width*0.7;
-			const ULTPointAreaStartX = this.ULTBackgroundImage.x + (this.ULTBackgroundImage.width - ULTPointAreaWidht);
+			const ULTPointAreaWidht = this.ULTBackgroundImage.width*0.66;
+			const ULTPointAreaStartX = this.ULTBackgroundImage.x + this.ULTBackgroundImage.width - ULTPointAreaWidht - (this.ULTBackgroundImage.width * 0.05);
+			const ultSlotW = ULTPointAreaWidht / 5;
+			const ultOrbSize = Math.min(ultSlotW - 4 * CurrentOverallScale, this.ULTBackgroundImage.height * 0.62);
 			for (let i =0; i < 5; ++i){
-				this.UltPointOns[i].scale.set(CurrentOverallScale); // 初期スケールと画像サイズ調整
-				this.UltPointOns[i].width = ULTPointAreaWidht/5;
-				this.UltPointOns[i].height = this.UltPointOns[i].width; // 5角形なので同じ大きさ
-				this.UltPointOns[i].x = ULTPointAreaStartX + (i * this.UltPointOns[i].width);
+				this.UltPointOns[i].scale.set(CurrentOverallScale);
+				this.UltPointOns[i].width = ultOrbSize;
+				this.UltPointOns[i].height = ultOrbSize;
+				this.UltPointOns[i].x = ULTPointAreaStartX + (i * ultSlotW) + (ultSlotW - ultOrbSize) * 0.5;
 				this.UltPointOns[i].y = this.ULTBackgroundImage.y + this.ULTBackgroundImage.height / 2;
 				this.ULTContainerOn.addChild(this.UltPointOns[i]);
 
-
-				this.UltPointOffs[i].scale.set(CurrentOverallScale); // 初期スケールと画像サイズ調整
-				this.UltPointOffs[i].width = ULTPointAreaWidht/5;
-				this.UltPointOffs[i].height = this.UltPointOffs[i].width; // 5角形なので同じ大きさ
-				this.UltPointOffs[i].x = ULTPointAreaStartX + (i * this.UltPointOffs[i].width); // 画面の一番左上に合わせる
+				this.UltPointOffs[i].scale.set(CurrentOverallScale);
+				this.UltPointOffs[i].width = ultOrbSize;
+				this.UltPointOffs[i].height = ultOrbSize;
+				this.UltPointOffs[i].x = ULTPointAreaStartX + (i * ultSlotW) + (ultSlotW - ultOrbSize) * 0.5;
 				this.UltPointOffs[i].y = this.ULTBackgroundImage.y + this.ULTBackgroundImage.height / 2;
 				this.ULTContainerOff.addChild(this.UltPointOffs[i]);
 			}
@@ -398,37 +481,56 @@ export class GameScreen extends BaseScreen{
 			this.NowScore = 0;
 			this.IsGameOver = false;
 			this.IsGameClear = false;
+			this.IsEffectPaused = false;
+			this.ShakeTimer = 0;
+			if (this.ShootingContainer) {
+				this.ShootingContainer.x = 0;
+				this.ShootingContainer.y = 0;
+			}
+			if (this.EffectsManager) this.EffectsManager.clear();
+			if (this.BackgroundManager) this.BackgroundManager.reset();
 			if (this.GameOverText) this.GameOverText.visible = false;
 			if (this.GameClearText) this.GameClearText.visible = false;
 			if (this.ScoreText) this.ScoreText.text = 'Score: 0';
 			// ULTの表示を反映
 			this.UpdateULTPointVeiw();
 			await this.CreateEnemyPlayerInstance();
+			this.updateHpBarView();
 			super.StartScreen();
 		}
 		
 		/**
- 	   * 画面の開始を行う
+ 	   * 画面の終了を行う
  	   * @param {boolean} Visible - true:ON false:OFF
  	   */
  	  EndScreen(){
 		super.EndScreen();
-		if (this.PlayerInstance) {
-			if (this.PlayerInstance.CharacterContainer) {
-				this.PlayerInstance.CharacterContainer.destroy({ children: true });
-			}
-			this.PlayerInstance = null;
+		this.ShakeTimer = 0;
+		if (this.ShootingContainer) {
+			this.ShootingContainer.x = 0;
+			this.ShootingContainer.y = 0;
 		}
-		if (this.EnemyInstance) {
-			if (this.EnemyInstance.EnemyContainer) {
-				this.EnemyInstance.EnemyContainer.destroy({ children: true });
-			}
-			this.EnemyInstance = null;
-		}
+		if (this.EffectsManager) this.EffectsManager.clear();
+		if (this.BackgroundManager) this.BackgroundManager.reset();
+
 		this.PlayerBulletInstances.forEach(bullet => bullet.destroy());
 		this.PlayerBulletInstances = [];
 		this.EnemyBulletInstances.forEach(bullet => bullet.destroy());
 		this.EnemyBulletInstances = [];
+		if (this.PlayerInstance) {
+			this.PlayerInstance.Destroy();
+			this.PlayerInstance = null;
+		}
+		if (this.EnemyInstance) {
+			this.EnemyInstance.Destroy();
+			this.EnemyInstance = null;
+		}
+		for (const layer of [this.WarningLayer, this.PlayerBulletLayer, this.EnemyBulletLayer, this.HitboxOverlayLayer, this.UIOverlayLayer]) {
+			if (layer && layer.children.length > 0) {
+				const leftover = layer.removeChildren();
+				leftover.forEach(c => { if (c && !c.destroyed) c.destroy({ children: true }); });
+			}
+		}
  	  }
 
     /**
@@ -454,8 +556,25 @@ export class GameScreen extends BaseScreen{
 	   * 
 	   */
 	  EventPoll(DeltaTime, InputCurrentState){
-		if (this.IsEffectPaused) { // エフェクト中はすべての処理をスキップ
-            return this.ScreenState; // 処理を中断
+		if (this.BackgroundManager) {
+			this.BackgroundManager.update(DeltaTime);
+		}
+		if (this.EffectsManager) {
+			this.EffectsManager.update(DeltaTime);
+		}
+		if (this.ShakeTimer > 0 && this.ShootingContainer) {
+			this.ShakeTimer -= DeltaTime;
+			const mag = this.ShakeIntensity * Math.max(0, this.ShakeTimer / 0.25);
+			this.ShootingContainer.x = (Math.random() - 0.5) * 2 * mag;
+			this.ShootingContainer.y = (Math.random() - 0.5) * 2 * mag;
+			if (this.ShakeTimer <= 0) {
+				this.ShootingContainer.x = 0;
+				this.ShootingContainer.y = 0;
+			}
+		}
+
+		if (this.IsEffectPaused) { // エフェクト中はキャラと弾の更新を停止
+            return this.ScreenState;
         }
 		super.EventPoll(DeltaTime, InputCurrentState);
 		 if (this.InputCooldown > 0) {
@@ -489,6 +608,12 @@ export class GameScreen extends BaseScreen{
 					this.PlayerInstance.WakeUpULT = true;
 					this.PlayerInstance.ULTNowDuringTime = 0;
 					this.PlayerInstance.trackingStrengthPower = 5.0; // ULT中は追尾性能を最高に
+					if (this.EffectsManager) {
+						this.EffectsManager.spawnUltWave(this.PlayerInstance.x, this.PlayerInstance.y);
+					}
+					if (this.BackgroundManager) {
+						this.BackgroundManager.triggerFlash(0x66eeff, 0.28, 0.25);
+					}
 				}
 			}
 
@@ -520,30 +645,29 @@ export class GameScreen extends BaseScreen{
             this.EnemyInstance.DrawEnemyImage();
         }
 
-		// 弾の情報を更新
-		// X座標が弾がエリアを越していないことを判定 true:超えていない false:超えている
-		const IsBulletXArea = (BulletXPos, BulletWidth) => {
-            const BulletWidhtHalf = BulletWidth/2;
-			const MinXArea = this.ScreenBackgroundImage.x;
-			const MaxXArea = this.ScreenBackgroundImage.x + this.ScreenBackgroundImage.width;
-			return (MinXArea < (BulletXPos - BulletWidhtHalf) && MaxXArea > (BulletXPos + BulletWidhtHalf));
-        };
+		// 弾の情報を更新（シューティングエリア内に一部でも残っていれば生存、完全に出たら削除）
+		const shootMinX = this.ShootingBackgroundImage.x;
+		const shootMaxX = this.ShootingBackgroundImage.x + this.ShootingBackgroundImage.width;
+		const shootMinY = this.ShootingBackgroundImage.y;
+		const shootMaxY = this.ShootingBackgroundImage.y + this.ShootingBackgroundImage.height;
 
-		// Y座標が弾がエリアを越していないことを判定 true:超えていない false:超えている
+		const IsBulletXArea = (BulletXPos, BulletWidth) => {
+			const halfW = BulletWidth / 2;
+			return (shootMinX < (BulletXPos + halfW) && shootMaxX > (BulletXPos - halfW));
+		};
+
 		const IsBulletYArea = (BulletYPos, BulletHeight) => {
-            const BulletHeightHalf = BulletHeight/2;
-			const MinXArea = this.ScreenBackgroundImage.y;
-			const MaxXArea = this.ScreenBackgroundImage.y + this.ScreenBackgroundImage.height;
-			return (MinXArea < (BulletYPos - BulletHeightHalf) && MaxXArea > (BulletYPos + BulletHeightHalf));
-        };
+			const halfH = BulletHeight / 2;
+			return (shootMinY < (BulletYPos + halfH) && shootMaxY > (BulletYPos - halfH));
+		};
 
 		// ループ中に配列から要素を安全に削除するため、後ろからループする
 		for (let i = this.EnemyBulletInstances.length - 1; i >= 0; i--) {
 			const bullet = this.EnemyBulletInstances[i];
 
-			if (bullet) {
+			if (bullet && bullet.BulletImage) {
 				bullet.update(DeltaTime);
-				bullet.DrwaUpdate(); // ※DrwaUpdateはDrawUpdateのタイポの可能性があります
+				bullet.DrwaUpdate();
 
 				// 弾が生存する条件（ヒットしておらず、エリア内にいる）
 				const isAlive = !bullet.isHit && 
@@ -556,16 +680,15 @@ export class GameScreen extends BaseScreen{
 					this.EnemyBulletInstances.splice(i, 1); // 配列からこの要素を直接削除
 				}
 			} else {
-				// nullやundefinedが配列に入っていた場合も削除
+				if (bullet) bullet.destroy();
 				this.EnemyBulletInstances.splice(i, 1);
 			}
 		}
 
 		// --- 味方の弾の更新と削除 ---
-		// 同様に、配列を置き換えるのではなく直接操作するように修正
 		for (let i = this.PlayerBulletInstances.length - 1; i >= 0; i--) {
 			const bullet = this.PlayerBulletInstances[i];
-			if (bullet) {
+			if (bullet && bullet.BulletImage) {
 				bullet.update(DeltaTime);
 				bullet.DrwaUpdate();
 				const isAlive = !bullet.isHit && 
@@ -577,6 +700,7 @@ export class GameScreen extends BaseScreen{
 					this.PlayerBulletInstances.splice(i, 1);
 				}
 			} else {
+				if (bullet) bullet.destroy();
 				this.PlayerBulletInstances.splice(i, 1);
 			}
 		}
@@ -720,65 +844,103 @@ export class GameScreen extends BaseScreen{
 		const ShootingStartY = this.ShootingBackgroundImage.y;
 		const ShootingWidht = this.ShootingBackgroundImage.width;
 		const ShootingHeight = this.ShootingBackgroundImage.height;
-		this.PlayerInstance =  new PlayerType1(this.ShootingContainer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
+		this.PlayerInstance =  new PlayerType1(this.EntityLayer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
+		this.PlayerInstance.CharacterContainer._bulletLayer = this.PlayerBulletLayer;
+		this.PlayerInstance.CharacterContainer._hitboxLayer = this.HitboxOverlayLayer;
 		await this.PlayerInstance.Initialize();
 		this.PlayerInstance.updateScale(this.NowScale, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
 
 
 		switch(MapIndex){
 			case 0:
-				this.EnemyInstance = new EnemyType1(this.ShootingContainer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
+				this.EnemyInstance = new EnemyType1(this.EntityLayer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
 				break;
 
 			case 1:
-				this.EnemyInstance = new EnemyType2(this.ShootingContainer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
+				this.EnemyInstance = new EnemyType2(this.EntityLayer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
 				break;
 
 			case 2:
-				this.EnemyInstance = new EnemyType3(this.ShootingContainer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
+				this.EnemyInstance = new EnemyType3(this.EntityLayer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
 				break;
 
 			case 3:
-				this.EnemyInstance = new EnemyType4(this.ShootingContainer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
+				this.EnemyInstance = new EnemyType4(this.EntityLayer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
 				break;
 
 			case 4:
-				this.EnemyInstance = new EnemyType5(this.ShootingContainer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
+				this.EnemyInstance = new EnemyType5(this.EntityLayer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
 				break;
 
 			case 5:
-				this.EnemyInstance = new EnemyType6(this.ShootingContainer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
+				this.EnemyInstance = new EnemyType6(this.EntityLayer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
 				break;
 
 			case 6:
-				this.EnemyInstance = new EnemyType7(this.ShootingContainer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
+				this.EnemyInstance = new EnemyType7(this.EntityLayer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
 				break;
 
 			case 7:
 			case 8:
 			case 9:
 			case 10:
-				this.EnemyInstance = new EnemyType1(this.ShootingContainer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
+				this.EnemyInstance = new EnemyType1(this.EntityLayer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
 				break;
 
 			default:
-				this.EnemyInstance = new EnemyType1(this.ShootingContainer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
-				this.EnemyInstance.Initialize();
+				this.EnemyInstance = new EnemyType1(this.EntityLayer, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
 				break;
 		}
 		
+		const themeIndex = (MapIndex >= 0 && MapIndex < BOSS_THEMES.length) ? MapIndex : 0;
+		const bossTheme = BOSS_THEMES[themeIndex];
+		this.EnemyInstance.EnemyContainer._bulletLayer = this.EnemyBulletLayer;
+		this.EnemyInstance.EnemyContainer._warningLayer = this.WarningLayer;
+		this.EnemyInstance.EnemyContainer._uiLayer = this.UIOverlayLayer;
+		this.EnemyInstance.setBossTheme(bossTheme);
+		if (this.BackgroundManager) {
+			this.BackgroundManager.setBossTheme(themeIndex);
+		}
+
 		await this.EnemyInstance.Initialize();
 		this.EnemyInstance.updateScale(this.NowScale, ShootingStartX, ShootingStartY, ShootingWidht, ShootingHeight);
 
 		if (this.EnemyInstance) {
-            // ★★★ ゲージ破壊イベントのリスナーを修正 ★★★
+            // ゲージ破壊イベントのリスナー
             this.EnemyInstance.EnemyContainer.on('gaugeBroken', () => {
+                if (this.BackgroundManager) {
+                    this.BackgroundManager.exitSpellMode();
+                    const total = Math.max(1, this.EnemyInstance.MaxEnemyHPGuage);
+                    const done = total - Math.max(0, this.EnemyInstance.NowEnemyHPGuage);
+                    this.BackgroundManager.setPhaseProgress(done / total);
+                }
+                if (this.EffectsManager) {
+                    this.EffectsManager.spawnShockwave(
+                        this.EnemyInstance.x,
+                        this.EnemyInstance.y,
+                        bossTheme.primaryColor,
+                        true
+                    );
+                }
+                this.ShakeTimer = 0.28;
+                this.ShakeIntensity = 7 * this.NowScale;
                 // 演出ハンドラを呼び出す（弾も消去する）
                 this.TriggerEmphasisEffect(true);
             });
 
-            // スキル発動イベントのリスナーを新規追加
+            // スキル（スペルカード）発動イベントのリスナー
             this.EnemyInstance.EnemyContainer.on('skillActivated', (ShouldClearBullets = false, FlashInterval = 3, FlashCount = 0.1) => {
+                if (this.BackgroundManager) {
+                    this.BackgroundManager.enterSpellMode();
+                }
+                if (this.EffectsManager) {
+                    this.EffectsManager.spawnShockwave(
+                        this.EnemyInstance.x,
+                        this.EnemyInstance.y,
+                        bossTheme.secondaryColor,
+                        false
+                    );
+                }
                 // 演出ハンドラを呼び出す（弾も消去する）
                 this.TriggerEmphasisEffect(ShouldClearBullets, FlashInterval, FlashCount);
             });
@@ -870,8 +1032,16 @@ export class GameScreen extends BaseScreen{
 					// --- ヒットした時の共通処理 ---
 					// ULT（無敵）時間中はダメージを受けない
 					if (this.PlayerInstance.WakeUpULT) {
+						if (this.EffectsManager) {
+							this.EffectsManager.spawnBulletCancel(enemyBullet.x, enemyBullet.y, 0xffdd55);
+						}
 						enemyBullet.destroy();
 						this.EnemyBulletInstances.splice(i, 1);
+						continue;
+					}
+
+					// 被弾直後の無敵時間中はダメージ無効（弾はすり抜け）
+					if (this.PlayerInstance.InvincibleTimer > 0) {
 						continue;
 					}
 
@@ -882,7 +1052,14 @@ export class GameScreen extends BaseScreen{
 					}
 
 					this.PlayerInstance.NowHP -= damage;
+					this.PlayerInstance.InvincibleTimer = 0.85;
 					this.updateHpBarView();
+
+					if (this.EffectsManager) {
+						this.EffectsManager.spawnPlayerHit(playerCenterX, playerCenterY);
+					}
+					this.ShakeTimer = 0.22;
+					this.ShakeIntensity = 6 * this.NowScale;
 
 					// スコア減算
 					this.UpdateScores(-100);
@@ -890,35 +1067,35 @@ export class GameScreen extends BaseScreen{
 					enemyBullet.destroy();
 					this.EnemyBulletInstances.splice(i, 1);
 					
-					//console.log(`Player Hit! HP: ${this.PlayerInstance.NowHP}`);
-					
 					if(this.PlayerInstance.NowHP <= 0){
 						this.PlayerInstance.NowHP = 0;
 						this.updateHpBarView();
 						console.log("GAME OVER");
 						this.IsGameOver = true;
 						this.GameOverText.visible = true;
+						if (this.EnemyInstance) this.EnemyInstance.IsDestroyed = true;
+						this.EnemyBulletInstances.forEach(b => b.destroy());
+						this.EnemyBulletInstances.length = 0;
+						break;
 					}
-					// 無敵時間など
 				}
 			}
 		}
 
-		if (this.EnemyInstance && this.PlayerBulletInstances) { //
+		if (!this.IsGameOver && this.EnemyInstance && this.PlayerBulletInstances) {
 			// 敵の中心座標と半径を取得 (敵も円形と仮定)
 			const enemyRadius = this.EnemyInstance.EnemyHitPointRadius; // 敵インスタンスが持つ当たり判定半径
 
-			// 味方弾の配列をループ
-			for (let i = 0; i < this.PlayerBulletInstances.length; i++) { //
-				const playerBullet = this.PlayerBulletInstances[i]; //
+			// 味方弾の配列を逆順でループ
+			for (let i = this.PlayerBulletInstances.length - 1; i >= 0; i--) {
+				const playerBullet = this.PlayerBulletInstances[i];
 				// 弾が存在し、画像があり、まだヒットしていない弾のみを対象
-				if (!playerBullet || !playerBullet.BulletImage || playerBullet.isHit) continue; //
+				if (!playerBullet || !playerBullet.BulletImage || playerBullet.isHit) continue;
 
 				// 弾の中心座標と半径を取得 (弾も円形と仮定)
-				// BulletクラスのHitPointRadiusプロパティを使用、なければ画像幅の半分を半径とする
-				const bulletCenterX = playerBullet.x; //
-				const bulletCenterY = playerBullet.y; //
-				const bulletRadius = playerBullet.HitPointRadius || (playerBullet.BulletImage.width / 2); //
+				const bulletCenterX = playerBullet.x;
+				const bulletCenterY = playerBullet.y;
+				const bulletRadius = playerBullet.HitPointRadius || (playerBullet.BulletImage.width / 2);
 
 				// 判定対象（本体 ＋ 有効なクローン）のリスト
 				const targets = [{ x: this.EnemyInstance.x, y: this.EnemyInstance.y }];
@@ -941,20 +1118,48 @@ export class GameScreen extends BaseScreen{
 
 				if (hit) {
 					// ヒットした時の処理
-					this.EnemyInstance.DamageHit(playerBullet.damage  || 10);
+					this.EnemyInstance.DamageHit(playerBullet.damage || 10);
 					
+					if (this.EffectsManager) {
+						this.EffectsManager.spawnHitSpark(bulletCenterX, bulletCenterY, 0x66eeff);
+					}
+
 					// スコア加算
 					this.UpdateScores(10);
 					
-					playerBullet.isHit = true; // 弾をヒット済みにする
+					playerBullet.destroy();
+					this.PlayerBulletInstances.splice(i, 1);
 					
-					//console.log(`Enemy Hit! HP: ${this.EnemyInstance.NowHPGuageHP}`); //
-					
-					if(this.EnemyInstance.NowEnemyHPGuage <= 0){ //
-						console.log("Enemy Defeated!"); //
+					if(this.EnemyInstance.NowEnemyHPGuage <= 0){
+						console.log("Enemy Defeated!");
 						this.IsGameClear = true;
 						this.GameClearText.visible = true;
 						this.UpdateScores(1000); // 撃破スコア加算
+						if (this.BackgroundManager) {
+							this.BackgroundManager.exitSpellMode();
+							this.BackgroundManager.triggerFlash(0xffffff, 0.38, 0.35);
+						}
+						if (this.EffectsManager) {
+							this.EffectsManager.spawnBossDefeat(
+								this.EnemyInstance.x,
+								this.EnemyInstance.y,
+								this.EnemyInstance.BossTheme?.primaryColor || 0xffaa44
+							);
+							const step = Math.max(1, Math.floor(this.EnemyBulletInstances.length / 40));
+							this.EnemyBulletInstances.forEach((b, idx) => {
+								if (idx % step === 0) {
+									this.EffectsManager.spawnBulletCancel(b.x, b.y, b.fxTint || 0xffbb55);
+								}
+							});
+						}
+						this.ShakeTimer = 0.35;
+						this.ShakeIntensity = 8 * this.NowScale;
+						this.EnemyInstance.IsDestroyed = true;
+						this.EnemyBulletInstances.forEach(b => b.destroy());
+						this.EnemyBulletInstances.length = 0;
+						this.PlayerBulletInstances.forEach(b => b.destroy());
+						this.PlayerBulletInstances.length = 0;
+						break;
 					}
 				}
 			}
@@ -988,24 +1193,28 @@ export class GameScreen extends BaseScreen{
      * @returns {boolean} 衝突しているか
      */
     checkCircleRectCollision(circleX, circleY, circleRadius, rectX, rectY, rectWidth, rectHeight, rectOrientation = 0) {
-        // 回転がある場合は、円の中心を矩形のローカル座標系に変換し、回転なし矩形との当たり判定を行う
-        // ここでは単純化のため、回転なしの矩形として扱います。
-        // もし回転矩形が必要な場合、SAT (Separating Axis Theorem) などが必要になります。
-        // 今の弾の描画がSpriteのrotationで回転しているだけなら、当たり判定も回転させる必要があります。
-        // 複雑なため、今回は未回転の矩形として扱います。
-        // 弾のx,yは中心座標のはずなので、矩形の左上座標に変換
-        const rectLeft = rectX - rectWidth / 2;
-        const rectTop = rectY - rectHeight / 2;
-        const rectRight = rectX + rectWidth / 2;
-        const rectBottom = rectY + rectHeight / 2;
+        // 矩形の中心を基準に、円の中心を矩形のローカル座標系へ逆回転させる
+        let localCircleX = circleX - rectX;
+        let localCircleY = circleY - rectY;
 
-        // 矩形に最も近い円の中心の点を求める
-        const closestX = Math.max(rectLeft, Math.min(circleX, rectRight));
-        const closestY = Math.max(rectTop, Math.min(circleY, rectBottom));
+        if (rectOrientation !== 0) {
+            const cos = Math.cos(-rectOrientation);
+            const sin = Math.sin(-rectOrientation);
+            const rx = localCircleX * cos - localCircleY * sin;
+            const ry = localCircleX * sin + localCircleY * cos;
+            localCircleX = rx;
+            localCircleY = ry;
+        }
 
-        // 最も近い点と円の中心の距離を計算
-        const dx = circleX - closestX;
-        const dy = circleY - closestY;
+        const halfW = rectWidth / 2;
+        const halfH = rectHeight / 2;
+
+        // ローカル座標系（軸並行矩形）で最も近い点を求める
+        const closestX = Math.max(-halfW, Math.min(localCircleX, halfW));
+        const closestY = Math.max(-halfH, Math.min(localCircleY, halfH));
+
+        const dx = localCircleX - closestX;
+        const dy = localCircleY - closestY;
         const distanceSq = (dx * dx) + (dy * dy);
 
         return distanceSq < (circleRadius * circleRadius);
@@ -1110,9 +1319,15 @@ export class GameScreen extends BaseScreen{
         // 2. 敵のフラッシュ演出を呼び出し、完了を待つ
         await this.EnemyInstance.PlayEmphasisEffect(FlashCount, FlashInterval);
 
-        // 3. 必要であれば、弾を全消去
+        // 3. 必要であれば、弾を全消去（弾消しリング演出を間引き発生）
         if (ShouldClearBullets) {
-            this.EnemyBulletInstances.forEach(bullet => bullet.destroy());
+            const step = Math.max(1, Math.floor(this.EnemyBulletInstances.length / 40));
+            this.EnemyBulletInstances.forEach((bullet, idx) => {
+                if (this.EffectsManager && idx % step === 0) {
+                    this.EffectsManager.spawnBulletCancel(bullet.x, bullet.y, bullet.fxTint || 0xff6688);
+                }
+                bullet.destroy();
+            });
             this.EnemyBulletInstances.length = 0;
 
             this.PlayerBulletInstances.forEach(bullet => bullet.destroy());
